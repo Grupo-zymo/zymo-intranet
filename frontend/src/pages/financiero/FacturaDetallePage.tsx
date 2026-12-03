@@ -349,10 +349,10 @@ export function FacturaDetallePage() {
             </Button>
           </div>
 
-          {/* Bento: arriba el comparativo; debajo bitácora, cuentas y cotizaciones */}
-          <div className="grid gap-4 lg:grid-cols-3">
-            {/* ── Comparativo fijo: Compra · Factura · Previsualizador ───── */}
-            <section className="bg-card rounded-xl border border-border shadow-sm overflow-hidden lg:col-span-3">
+          {/* Una sola columna: comparativo, cotizaciones, y al final bitácora y cuentas contables */}
+          <div className="space-y-4">
+            {/* ── Comparativo: Compra | Vista previa; debajo los datos de la factura ── */}
+            <section className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
               <div className="px-6 pt-5 pb-3 border-b border-border">
                 <h2 className="text-sm font-bold text-foreground uppercase tracking-wide">Comparativo: compra y factura</h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
@@ -360,7 +360,7 @@ export function FacturaDetallePage() {
                 </p>
               </div>
 
-              <div className="grid min-h-[600px] lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1fr)_minmax(0,1.4fr)]">
+              <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
                   {/* Columna 1: lo de compras */}
                   <div className="min-w-0 border-b border-border p-5 lg:border-b-0 lg:border-r">
                     <div className="mb-3 flex items-center justify-between gap-2">
@@ -436,8 +436,84 @@ export function FacturaDetallePage() {
               </div>
                   </div>
 
-                  {/* Columna 2: la factura */}
-                  <div className="flex min-w-0 flex-col border-b border-border lg:border-b-0 lg:border-r">
+                {/* ── Columna derecha: Visor PDF ────────────────────────────── */}
+                <div className="flex min-h-[640px] min-w-0 flex-col bg-muted">
+                  <div className="px-4 py-3 border-b border-border flex items-center justify-between flex-shrink-0">
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                      Vista previa de la factura
+                    </p>
+                    {factura?.pdf_path && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() =>
+                          openAuthenticatedApiBlob(`/api/financiero/facturas/${facturaId}/pdf`)
+                        }
+                        className="text-xs text-primary hover:underline flex items-center gap-1 h-auto p-0"
+                      >
+                        <svg aria-hidden="true" className="w-3.5 h-3.5" viewBox="0 0 20 20" fill="currentColor">
+                          <path fillRule="evenodd" d="M4.25 5.5a.75.75 0 0 0-.75.75v8.5c0 .414.336.75.75.75h8.5a.75.75 0 0 0 .75-.75v-4a.75.75 0 0 1 1.5 0v4A2.25 2.25 0 0 1 12.75 17h-8.5A2.25 2.25 0 0 1 2 14.75v-8.5A2.25 2.25 0 0 1 4.25 4h5a.75.75 0 0 1 0 1.5h-5Z" clipRule="evenodd" />
+                          <path fillRule="evenodd" d="M6.194 12.753a.75.75 0 0 0 1.06.053L16.5 4.44v2.81a.75.75 0 0 0 1.5 0v-4.5a.75.75 0 0 0-.75-.75h-4.5a.75.75 0 0 0 0 1.5h2.553l-9.056 8.194a.75.75 0 0 0-.053 1.06Z" clipRule="evenodd" />
+                        </svg>
+                        Abrir en pestaña
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="flex-1 relative">
+                    {!factura?.pdf_path && (
+                      <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-6 text-muted-foreground">
+                        <svg aria-hidden="true" className="w-12 h-12 mb-3 text-border" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M5 4a2 2 0 0 1 2-2h6l5 5v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4Z" />
+                        </svg>
+                        <p className="text-sm">Adjunte un archivo PDF para verlo aquí</p>
+                        <p className="text-xs mt-1">También admite Excel y Word (sin vista previa inline)</p>
+                      </div>
+                    )}
+
+                    {factura?.pdf_path && !factura.pdf_path.toLowerCase().endsWith(".pdf") && (
+                      <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-6 text-muted-foreground">
+                        <p className="text-sm">Vista previa solo disponible para PDF.</p>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() =>
+                            openAuthenticatedApiBlob(`/api/financiero/facturas/${facturaId}/pdf`)
+                          }
+                          className="mt-3 text-sm text-primary hover:underline font-medium"
+                        >
+                          Descargar archivo adjunto
+                        </Button>
+                      </div>
+                    )}
+
+                    {factura?.pdf_path?.toLowerCase().endsWith(".pdf") && pdfLoading && (
+                      <div className="absolute inset-0 flex items-center justify-center text-muted-foreground text-sm">
+                        Cargando PDF…
+                      </div>
+                    )}
+
+                    {esNativo && factura?.pdf_path?.toLowerCase().endsWith(".pdf") && (
+                      <ArchivoNoVisible
+                        nombre={factura.pdf_path.split(/[\/]/).pop() ?? "factura.pdf"}
+                        detalle="Documento PDF"
+                        onDescargar={() => void openAuthenticatedApiBlob(`/api/financiero/facturas/${facturaId}/pdf`)}
+                      />
+                    )}
+
+                    {pdfBlobUrl && (
+                      <iframe
+                        src={pdfBlobUrl}
+                        title="Vista previa factura"
+                        className="absolute inset-0 w-full h-full border-0"
+                      />
+                    )}
+                  </div>
+                </div>
+                  {/* Debajo, a lo ancho: los datos de la factura */}
+                  <div className="flex min-w-0 flex-col border-t border-border lg:col-span-2">
                   <div className="p-5 flex-1 flex flex-col">
                     <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
                       Datos de la factura
@@ -462,7 +538,7 @@ export function FacturaDetallePage() {
 
                     {factura && (
                       <>
-                        <div className="space-y-3 mb-4">
+                        <div className="mb-4 grid items-end gap-3 md:grid-cols-3">
                           <FormField
                             label="Número de factura"
                             value={form.numero_factura ?? ""}
@@ -597,209 +673,11 @@ export function FacturaDetallePage() {
                   </div>
                   </div>
 
-                {/* ── Columna derecha: Visor PDF ────────────────────────────── */}
-                <div className="flex min-h-[480px] min-w-0 flex-col bg-muted">
-                  <div className="px-4 py-3 border-b border-border flex items-center justify-between flex-shrink-0">
-                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-                      Vista previa de la factura
-                    </p>
-                    {factura?.pdf_path && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() =>
-                          openAuthenticatedApiBlob(`/api/financiero/facturas/${facturaId}/pdf`)
-                        }
-                        className="text-xs text-primary hover:underline flex items-center gap-1 h-auto p-0"
-                      >
-                        <svg aria-hidden="true" className="w-3.5 h-3.5" viewBox="0 0 20 20" fill="currentColor">
-                          <path fillRule="evenodd" d="M4.25 5.5a.75.75 0 0 0-.75.75v8.5c0 .414.336.75.75.75h8.5a.75.75 0 0 0 .75-.75v-4a.75.75 0 0 1 1.5 0v4A2.25 2.25 0 0 1 12.75 17h-8.5A2.25 2.25 0 0 1 2 14.75v-8.5A2.25 2.25 0 0 1 4.25 4h5a.75.75 0 0 1 0 1.5h-5Z" clipRule="evenodd" />
-                          <path fillRule="evenodd" d="M6.194 12.753a.75.75 0 0 0 1.06.053L16.5 4.44v2.81a.75.75 0 0 0 1.5 0v-4.5a.75.75 0 0 0-.75-.75h-4.5a.75.75 0 0 0 0 1.5h2.553l-9.056 8.194a.75.75 0 0 0-.053 1.06Z" clipRule="evenodd" />
-                        </svg>
-                        Abrir en pestaña
-                      </Button>
-                    )}
-                  </div>
-
-                  <div className="flex-1 relative">
-                    {!factura?.pdf_path && (
-                      <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-6 text-muted-foreground">
-                        <svg aria-hidden="true" className="w-12 h-12 mb-3 text-border" viewBox="0 0 24 24" fill="currentColor">
-                          <path d="M5 4a2 2 0 0 1 2-2h6l5 5v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4Z" />
-                        </svg>
-                        <p className="text-sm">Adjunte un archivo PDF para verlo aquí</p>
-                        <p className="text-xs mt-1">También admite Excel y Word (sin vista previa inline)</p>
-                      </div>
-                    )}
-
-                    {factura?.pdf_path && !factura.pdf_path.toLowerCase().endsWith(".pdf") && (
-                      <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-6 text-muted-foreground">
-                        <p className="text-sm">Vista previa solo disponible para PDF.</p>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() =>
-                            openAuthenticatedApiBlob(`/api/financiero/facturas/${facturaId}/pdf`)
-                          }
-                          className="mt-3 text-sm text-primary hover:underline font-medium"
-                        >
-                          Descargar archivo adjunto
-                        </Button>
-                      </div>
-                    )}
-
-                    {factura?.pdf_path?.toLowerCase().endsWith(".pdf") && pdfLoading && (
-                      <div className="absolute inset-0 flex items-center justify-center text-muted-foreground text-sm">
-                        Cargando PDF…
-                      </div>
-                    )}
-
-                    {esNativo && factura?.pdf_path?.toLowerCase().endsWith(".pdf") && (
-                      <ArchivoNoVisible
-                        nombre={factura.pdf_path.split(/[\/]/).pop() ?? "factura.pdf"}
-                        detalle="Documento PDF"
-                        onDescargar={() => void openAuthenticatedApiBlob(`/api/financiero/facturas/${facturaId}/pdf`)}
-                      />
-                    )}
-
-                    {pdfBlobUrl && (
-                      <iframe
-                        src={pdfBlobUrl}
-                        title="Vista previa factura"
-                        className="absolute inset-0 w-full h-full border-0"
-                      />
-                    )}
-                  </div>
-                </div>
               </div>
             </section>
-
-            {/* Bitácora financiera (todo el ciclo; proforma/anticipo) */}
-            <section className={`${factura ? "" : "lg:col-span-3"} bg-card rounded-xl border border-amber-100 shadow-sm p-6`}>
-              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-3">
-                <div>
-                  <h2 className="text-sm font-bold text-foreground uppercase tracking-wide">
-                    Bitácora / observaciones del proceso
-                  </h2>
-                  <p className="text-xs text-muted-foreground mt-1 max-w-2xl">
-                    Notas internas de contabilidad durante la compra (anticipo, proforma, dudas antes de validar la
-                    factura). Independiente de las observaciones del documento de factura.
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2 shrink-0">
-                  {solicitud.tiene_proforma && (
-                    <span className="inline-flex items-center rounded-full bg-yellow-100 px-2.5 py-0.5 text-xs font-semibold text-yellow-800">
-                      Anticipo / proforma
-                    </span>
-                  )}
-                  {solicitud.tiene_proforma && solicitud.proforma_path && (
-                    <button
-                      type="button"
-                      onClick={() => handleVerProforma()}
-                      className="rounded-lg border border-yellow-200 bg-yellow-50 px-3 py-1.5 text-xs font-medium text-yellow-900 hover:bg-yellow-100 transition-colors"
-                    >
-                      Ver proforma
-                    </button>
-                  )}
-                </div>
-              </div>
-              <textarea
-                aria-label="Bitácora u observaciones del proceso"
-                rows={4}
-                value={bitacora}
-                onChange={(e) => {
-                  setBitacora(e.target.value)
-                  setBitacoraDirty(true)
-                }}
-                placeholder="Ej.: Anticipo aprobado 15/04; pendiente conciliar con factura final…"
-                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring resize-y min-h-[88px]"
-              />
-              <div className="flex items-center justify-between mt-3 gap-2">
-                <p className="text-xs text-muted-foreground">
-                  {solicitud.seguimiento_updated_at
-                    ? `Último guardado: ${new Date(solicitud.seguimiento_updated_at).toLocaleString("es-CO")}`
-                  : "Sin guardados aún"}
-                </p>
-                <Button
-                  type="button"
-                  onClick={handleGuardarBitacora}
-                  disabled={!bitacoraDirty || actualizarSeguimiento.isPending}
-                  className="bg-amber-600 hover:bg-amber-700"
-                >
-                  {actualizarSeguimiento.isPending ? "Guardando…" : "Guardar bitácora"}
-                </Button>
-              </div>
-            </section>
-
-            {/* ── Sección D: Cuentas Contables ──────────────────────────── */}
-            {factura && (
-              <section className="lg:col-span-2 bg-card rounded-xl border border-border shadow-sm p-6">
-                <h2 className="text-sm font-bold text-foreground uppercase tracking-wide mb-4">
-                  Cuentas Contables
-                </h2>
-
-                {/* Asignar cuenta */}
-                <div className="flex gap-2 mb-4">
-                  <Combobox
-                    className="flex-1"
-                    options={cuentasOpciones}
-                    value={cuentaSeleccionada}
-                    onChange={(v) => setCuentaSeleccionada(v as number | null)}
-                    placeholder="Buscar cuenta por número o nombre…"
-                  />
-                  <Button
-                    onClick={() => {
-                      if (!cuentaSeleccionada || !facturaId) return
-                      asignarCuenta.mutate(
-                        { facturaId, cuentaId: cuentaSeleccionada },
-                        { onSuccess: () => setCuentaSeleccionada(null) }
-                      )
-                    }}
-                    disabled={!cuentaSeleccionada || asignarCuenta.isPending}
-                    className="shrink-0"
-                  >
-                    Agregar
-                  </Button>
-                </div>
-
-                {/* Lista de cuentas asignadas */}
-                {cuentasAsignadas.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No hay cuentas contables asignadas a esta factura.</p>
-                ) : (
-                  <ul className="divide-y divide-border">
-                    {cuentasAsignadas.map((a) => (
-                      <li key={a.id} className="flex items-center justify-between py-2.5 text-sm">
-                        <div className="flex items-center gap-3">
-                          <span className="font-mono text-xs text-muted-foreground w-14">{a.numero_cuenta}</span>
-                          <div>
-                            <p className="text-foreground font-medium">{a.nombre_cuenta}</p>
-                            {a.tipo_gasto_nombre && (
-                              <p className="text-xs text-muted-foreground">{a.tipo_gasto_nombre}</p>
-                            )}
-                          </div>
-                        </div>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => {
-                            if (!facturaId) return
-                            quitarCuenta.mutate({ facturaId, asignacionId: a.id })
-                          }}
-                          className="text-xs text-red-500 hover:text-red-700 ml-4"
-                        >
-                          Quitar
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-            )}
 
             {/* Cotizaciones cargadas (solo lectura + adjuntos) */}
-            <section className="min-w-0 lg:col-span-3 bg-card rounded-xl border border-border shadow-sm p-6">
+            <section className="min-w-0 bg-card rounded-xl border border-border shadow-sm p-6">
               <h2 className="text-sm font-bold text-foreground uppercase tracking-wide mb-1">
                 Cotizaciones del proceso
               </h2>
@@ -882,6 +760,128 @@ export function FacturaDetallePage() {
                 </div>
               )}
             </section>
+
+            {/* Bitácora financiera (todo el ciclo; proforma/anticipo) */}
+            <section className="bg-card rounded-xl border border-amber-100 shadow-sm p-6">
+              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-3">
+                <div>
+                  <h2 className="text-sm font-bold text-foreground uppercase tracking-wide">
+                    Bitácora / observaciones del proceso
+                  </h2>
+                  <p className="text-xs text-muted-foreground mt-1 max-w-2xl">
+                    Notas internas de contabilidad durante la compra (anticipo, proforma, dudas antes de validar la
+                    factura). Independiente de las observaciones del documento de factura.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2 shrink-0">
+                  {solicitud.tiene_proforma && (
+                    <span className="inline-flex items-center rounded-full bg-yellow-100 px-2.5 py-0.5 text-xs font-semibold text-yellow-800">
+                      Anticipo / proforma
+                    </span>
+                  )}
+                  {solicitud.tiene_proforma && solicitud.proforma_path && (
+                    <button
+                      type="button"
+                      onClick={() => handleVerProforma()}
+                      className="rounded-lg border border-yellow-200 bg-yellow-50 px-3 py-1.5 text-xs font-medium text-yellow-900 hover:bg-yellow-100 transition-colors"
+                    >
+                      Ver proforma
+                    </button>
+                  )}
+                </div>
+              </div>
+              <textarea
+                aria-label="Bitácora u observaciones del proceso"
+                rows={4}
+                value={bitacora}
+                onChange={(e) => {
+                  setBitacora(e.target.value)
+                  setBitacoraDirty(true)
+                }}
+                placeholder="Ej.: Anticipo aprobado 15/04; pendiente conciliar con factura final…"
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring resize-y min-h-[88px]"
+              />
+              <div className="flex items-center justify-between mt-3 gap-2">
+                <p className="text-xs text-muted-foreground">
+                  {solicitud.seguimiento_updated_at
+                    ? `Último guardado: ${new Date(solicitud.seguimiento_updated_at).toLocaleString("es-CO")}`
+                  : "Sin guardados aún"}
+                </p>
+                <Button
+                  type="button"
+                  onClick={handleGuardarBitacora}
+                  disabled={!bitacoraDirty || actualizarSeguimiento.isPending}
+                  className="bg-amber-600 hover:bg-amber-700"
+                >
+                  {actualizarSeguimiento.isPending ? "Guardando…" : "Guardar bitácora"}
+                </Button>
+              </div>
+            </section>
+
+            {/* ── Sección D: Cuentas Contables ──────────────────────────── */}
+            {factura && (
+              <section className="bg-card rounded-xl border border-border shadow-sm p-6">
+                <h2 className="text-sm font-bold text-foreground uppercase tracking-wide mb-4">
+                  Cuentas Contables
+                </h2>
+
+                {/* Asignar cuenta */}
+                <div className="flex gap-2 mb-4">
+                  <Combobox
+                    className="flex-1"
+                    options={cuentasOpciones}
+                    value={cuentaSeleccionada}
+                    onChange={(v) => setCuentaSeleccionada(v as number | null)}
+                    placeholder="Buscar cuenta por número o nombre…"
+                  />
+                  <Button
+                    onClick={() => {
+                      if (!cuentaSeleccionada || !facturaId) return
+                      asignarCuenta.mutate(
+                        { facturaId, cuentaId: cuentaSeleccionada },
+                        { onSuccess: () => setCuentaSeleccionada(null) }
+                      )
+                    }}
+                    disabled={!cuentaSeleccionada || asignarCuenta.isPending}
+                    className="shrink-0"
+                  >
+                    Agregar
+                  </Button>
+                </div>
+
+                {/* Lista de cuentas asignadas */}
+                {cuentasAsignadas.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No hay cuentas contables asignadas a esta factura.</p>
+                ) : (
+                  <ul className="divide-y divide-border">
+                    {cuentasAsignadas.map((a) => (
+                      <li key={a.id} className="flex items-center justify-between py-2.5 text-sm">
+                        <div className="flex items-center gap-3">
+                          <span className="font-mono text-xs text-muted-foreground w-14">{a.numero_cuenta}</span>
+                          <div>
+                            <p className="text-foreground font-medium">{a.nombre_cuenta}</p>
+                            {a.tipo_gasto_nombre && (
+                              <p className="text-xs text-muted-foreground">{a.tipo_gasto_nombre}</p>
+                            )}
+                          </div>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            if (!facturaId) return
+                            quitarCuenta.mutate({ facturaId, asignacionId: a.id })
+                          }}
+                          className="text-xs text-red-500 hover:text-red-700 ml-4"
+                        >
+                          Quitar
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
           </div>
         </FinancieroShell>
     </>
