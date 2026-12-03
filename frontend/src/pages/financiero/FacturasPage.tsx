@@ -1,7 +1,8 @@
 import { abrirBlobEnNuevaVentana } from "@/lib/archivos"
 import { useState, useMemo, useRef } from "react"
-import { useNavigate } from "react-router-dom"
-import { PageLayout } from "@/components/layout/PageLayout"
+import { Link } from "react-router-dom"
+import { Search } from "lucide-react"
+import { FinancieroShell } from "@/components/financiero/FinancieroShell"
 import { useSolicitudesFinanciero } from "@/hooks/useFinanciero"
 import type { EstadoFactura, SolicitudConFactura } from "@/types/financiero"
 import { api } from "@/lib/api"
@@ -9,12 +10,18 @@ import { VistaFacturacionModal } from "@/components/financiero/VistaFacturacionM
 import { Combobox } from "@/components/ui/Combobox"
 import type { ComboboxOption } from "@/components/ui/Combobox"
 import { Button } from "@/components/ui/button"
-import { Label } from "@/components/ui/label"
-import { Input } from "@/components/ui/input"
 import { OcSolicitudesPagination } from "@/components/oc/OcSolicitudesPagination"
 import { fechaLocal } from "@/lib/fechaLocal"
 
 const POR_PAGINA = 20
+
+const ESTADO_COMPRA: Record<string, string> = {
+  aprobada: "Aprobada",
+  oc_enviada: "OC enviada",
+  oc_en_plataforma: "En plataforma",
+  entregada: "Entregada",
+  cerrada: "Cerrada",
+}
 
 type CampoFecha = "fecha_solicitud" | "fecha_factura"
 
@@ -73,15 +80,16 @@ function FacturaEstadoBadge({ estado }: { estado: EstadoFactura | null }) {
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export function FacturasPage() {
-  const navigate = useNavigate()
   const { data: solicitudes = [], isLoading } = useSolicitudesFinanciero()
   const [tab, setTab] = useState<TabKey>("todas")
   const [vistaSolicitud, setVistaSolicitud] = useState<SolicitudConFactura | null>(null)
   const [filtroProveedor, setFiltroProveedor] = useState<string | null>(null)
   const [filtroPlataforma, setFiltroPlataforma] = useState<string | null>(null)
   const [filtroArea, setFiltroArea] = useState<string | null>(null)
+  const [filtroEstado, setFiltroEstado] = useState<string | null>(null)
   const [campoFecha, setCampoFecha] = useState<CampoFecha>("fecha_solicitud")
   const [desde, setDesde] = useState("")
+  const [busqueda, setBusqueda] = useState("")
   const [hasta, setHasta] = useState("")
   const inicioLista = useRef<HTMLDivElement>(null)
 
@@ -116,20 +124,33 @@ export function FacturasPage() {
       .map((a) => ({ value: a, label: a }))
   }, [solicitudes])
 
-  // Pre-filtrado por proveedor y plataforma — alimenta los conteos de tabs
-  const filtradoBase = useMemo(
+  const opcionesEstado: ComboboxOption[] = useMemo(
     () =>
-      solicitudes.filter((s) => {
-        if (filtroProveedor && s.proveedor_nombre !== filtroProveedor) return false
-        if (filtroPlataforma && s.plataforma !== filtroPlataforma) return false
-        if (filtroArea && s.area_solicitante !== filtroArea) return false
-        if (desde || hasta) {
-          const fecha = fechaLocal(s[campoFecha])
-          if (!fecha || (desde && fecha < desde) || (hasta && fecha > hasta)) return false
-        }
-        return true
-      }),
-    [solicitudes, filtroProveedor, filtroPlataforma, filtroArea, campoFecha, desde, hasta],
+      Object.entries(ESTADO_COMPRA)
+        .filter(([estado]) => solicitudes.some((s) => s.estado === estado))
+        .map(([value, label]) => ({ value, label })),
+    [solicitudes],
+  )
+
+  // Todo menos el estado de la compra: alimenta los conteos de sus botones
+  const sinEstado = useMemo(() => {
+    const texto = busqueda.trim().toLowerCase()
+    return solicitudes.filter((s) => {
+      if (texto && ![s.consecutivo_os, s.numero_oc, s.numero_factura, s.proveedor_nombre, s.descripcion].some((v) => v?.toLowerCase().includes(texto))) return false
+      if (filtroProveedor && s.proveedor_nombre !== filtroProveedor) return false
+      if (filtroPlataforma && s.plataforma !== filtroPlataforma) return false
+      if (filtroArea && s.area_solicitante !== filtroArea) return false
+      if (desde || hasta) {
+        const fecha = fechaLocal(s[campoFecha])
+        if (!fecha || (desde && fecha < desde) || (hasta && fecha > hasta)) return false
+      }
+      return true
+    })
+  }, [solicitudes, busqueda, filtroProveedor, filtroPlataforma, filtroArea, campoFecha, desde, hasta])
+
+  const filtradoBase = useMemo(
+    () => (filtroEstado ? sinEstado.filter((s) => s.estado === filtroEstado) : sinEstado),
+    [sinEstado, filtroEstado],
   )
 
   // Filtrado final: proveedor + plataforma + tab activo
@@ -140,7 +161,7 @@ export function FacturasPage() {
   }, [filtradoBase, tab])
 
   // La página elegida solo vale para su combinación de filtros; con otra combinación se muestra la 1.
-  const claveFiltros = [tab, filtroProveedor, filtroPlataforma, filtroArea, campoFecha, desde, hasta].join("|")
+  const claveFiltros = [tab, busqueda, filtroProveedor, filtroPlataforma, filtroArea, filtroEstado, campoFecha, desde, hasta].join("|")
   const [paginacion, setPaginacion] = useState({ clave: claveFiltros, pagina: 1 })
   const totalPaginas = Math.max(1, Math.ceil(filtradas.length / POR_PAGINA))
   const pagina = paginacion.clave === claveFiltros ? Math.min(paginacion.pagina, totalPaginas) : 1
@@ -152,309 +173,197 @@ export function FacturasPage() {
   }
 
   const hayFiltrosActivos =
-    filtroProveedor !== null || filtroPlataforma !== null || filtroArea !== null || desde !== "" || hasta !== ""
+    filtroProveedor !== null || filtroPlataforma !== null || filtroArea !== null || filtroEstado !== null || busqueda !== "" || desde !== "" || hasta !== ""
 
   function limpiarFiltros() {
     setFiltroProveedor(null)
     setFiltroPlataforma(null)
     setFiltroArea(null)
+    setFiltroEstado(null)
+    setBusqueda("")
     setDesde("")
     setHasta("")
   }
 
+  const campo = "flex min-w-0 flex-col gap-1.5 text-xs font-medium text-zinc-600"
+  const control = "h-10 w-full rounded-md border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-ring"
+
   return (
     <>
       {vistaSolicitud && (
-        <VistaFacturacionModal
-          open
-          onClose={() => setVistaSolicitud(null)}
-          solicitud={vistaSolicitud}
-          factura={null}
-        />
+        <VistaFacturacionModal open onClose={() => setVistaSolicitud(null)} solicitud={vistaSolicitud} factura={null} />
       )}
-      <PageLayout title="Financiero">
-          {/* Back button */}
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => navigate("/financiero")}
-            className="text-muted-foreground mb-6"
-          >
-            ← Volver
-          </Button>
-
-          {/* Header */}
-          <div className="mb-6">
-            <h1 className="text-xl font-bold text-foreground">Facturas de Proveedores</h1>
-            <p className="text-sm text-muted-foreground mt-0.5">
-              OCs elegibles para facturación
-            </p>
-          </div>
-
-          {/* Filtros */}
-          <div className="flex flex-wrap items-center gap-3 mb-4">
-            <div className="flex items-center gap-2 min-w-0">
-              <Label className="text-xs whitespace-nowrap">Proveedor</Label>
-              <Combobox
-                options={opcionesProveedor}
-                value={filtroProveedor}
-                onChange={(v) => setFiltroProveedor(v as string | null)}
-                placeholder="Todos los proveedores"
-                className="w-64"
-              />
-            </div>
-            <div className="flex items-center gap-2 min-w-0">
-              <Label className="text-xs whitespace-nowrap">Plataforma</Label>
-              <Combobox
-                options={opcionesPlataforma}
-                value={filtroPlataforma}
-                onChange={(v) => setFiltroPlataforma(v as string | null)}
-                placeholder="Todas las plataformas"
-                className="w-52"
-              />
-            </div>
-            <div className="flex items-center gap-2 min-w-0">
-              <Label className="text-xs whitespace-nowrap">Área</Label>
-              <Combobox
-                options={opcionesArea}
-                value={filtroArea}
-                onChange={(v) => setFiltroArea(v as string | null)}
-                placeholder="Todas las áreas"
-                className="w-48"
-              />
-            </div>
-            <div className="flex flex-wrap items-center gap-3 min-w-0">
-              <div className="flex items-center gap-2">
-                <Label htmlFor="fin-campo-fecha" className="text-xs whitespace-nowrap">Fecha de</Label>
-                <select
-                  id="fin-campo-fecha"
-                  value={campoFecha}
-                  onChange={(e) => setCampoFecha(e.target.value as CampoFecha)}
-                  className="h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
-                >
-                  <option value="fecha_solicitud">Solicitud</option>
-                  <option value="fecha_factura">Factura</option>
-                </select>
-              </div>
-              <div className="flex items-center gap-2">
-                <Label htmlFor="fin-desde" className="w-12 text-xs sm:w-auto">Desde</Label>
-                <Input id="fin-desde" type="date" value={desde} max={hasta || undefined} onChange={(e) => setDesde(e.target.value)} className="w-40 text-sm" />
-              </div>
-              <div className="flex items-center gap-2">
-                <Label htmlFor="fin-hasta" className="w-12 text-xs sm:w-auto">Hasta</Label>
-                <Input id="fin-hasta" type="date" value={hasta} min={desde || undefined} onChange={(e) => setHasta(e.target.value)} className="w-40 text-sm" />
-              </div>
-            </div>
-            {hayFiltrosActivos && (
-              <Button
+      <FinancieroShell mainClassName="flex-1 overflow-y-auto px-4 py-4 md:px-6 md:py-6">
+        <div className="mx-auto flex max-w-[1400px] flex-col gap-4 md:flex-row md:items-start md:gap-6">
+          {/* Colas de factura */}
+          <nav aria-label="Estado de la factura" className="flex gap-1 overflow-x-auto md:sticky md:top-0 md:w-56 md:shrink-0 md:flex-col">
+            <h2 className="hidden px-3 pb-2 text-sm font-bold md:block">Factura</h2>
+            {TABS.map((t) => (
+              <button
+                key={t.key}
                 type="button"
-                variant="ghost"
-                size="sm"
-                onClick={limpiarFiltros}
-                className="text-xs font-medium text-primary hover:text-primary/70"
+                aria-pressed={tab === t.key}
+                onClick={() => setTab(t.key)}
+                className={`flex shrink-0 items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
+                  tab === t.key ? "bg-primary text-primary-foreground" : "text-zinc-700 hover:bg-white"
+                }`}
               >
-                Limpiar filtros
-              </Button>
-            )}
-          </div>
+                {t.label}
+                <span className="font-mono text-xs tabular-nums">{contarPorTab(filtradoBase, t.key)}</span>
+              </button>
+            ))}
+          </nav>
 
-          {/* Tabs */}
-          <div ref={inicioLista} />
-          <div className="flex gap-1 border-b border-border">
-            {TABS.map((t) => {
-              const conteo = contarPorTab(filtradoBase, t.key)
-              return (
-                <button
-                  key={t.key}
-                  type="button"
-                  onClick={() => setTab(t.key)}
-                  className={`flex items-center gap-1.5 px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-                    tab === t.key
-                      ? "border-primary text-primary"
-                      : "border-transparent text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {t.label}
-                  {conteo > 0 && (
-                    <span
-                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
-                        tab === t.key
-                          ? "bg-primary/10 text-primary"
-                          : "bg-muted text-muted-foreground"
+          <div className="min-w-0 flex-1 space-y-4">
+            <section aria-label="Filtros" className="space-y-4 rounded-xl border border-zinc-200 bg-white p-4">
+              <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Estado de la compra">
+                <span className="mr-1 text-sm font-bold">Estado de la compra</span>
+                {[{ value: null, label: "Todos" }, ...opcionesEstado].map((o) => {
+                  const valor = o.value as string | null
+                  const activo = filtroEstado === valor
+                  const total = valor ? sinEstado.filter((s) => s.estado === valor).length : sinEstado.length
+                  return (
+                    <button
+                      key={valor ?? "todos"}
+                      type="button"
+                      aria-pressed={activo}
+                      onClick={() => setFiltroEstado(valor)}
+                      className={`flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
+                        activo ? "border-zinc-950 bg-zinc-950 text-white" : "border-zinc-300 text-zinc-700 hover:border-zinc-500"
                       }`}
                     >
-                      {conteo}
-                    </span>
-                  )}
+                      {o.label}
+                      <span className="font-mono text-xs tabular-nums">{total}</span>
+                    </button>
+                  )
+                })}
+              </div>
+
+              <label className="relative block">
+                <span className="sr-only">Buscar</span>
+                <Search className="pointer-events-none absolute left-3 top-3 size-4 text-zinc-500" aria-hidden="true" />
+                <input
+                  type="search"
+                  value={busqueda}
+                  onChange={(e) => setBusqueda(e.target.value)}
+                  placeholder="Buscar por OS, OC, factura, proveedor o descripción"
+                  className={`${control} pl-9`}
+                />
+              </label>
+
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                <div className={campo}>
+                  Proveedor
+                  <Combobox options={opcionesProveedor} value={filtroProveedor} onChange={(v) => setFiltroProveedor(v as string | null)} placeholder="Todos" />
+                </div>
+                <div className={campo}>
+                  Plataforma
+                  <Combobox options={opcionesPlataforma} value={filtroPlataforma} onChange={(v) => setFiltroPlataforma(v as string | null)} placeholder="Todas" />
+                </div>
+                <div className={campo}>
+                  Área
+                  <Combobox options={opcionesArea} value={filtroArea} onChange={(v) => setFiltroArea(v as string | null)} placeholder="Todas" />
+                </div>
+                <label className={campo}>
+                  Filtrar por fecha de
+                  <select value={campoFecha} onChange={(e) => setCampoFecha(e.target.value as CampoFecha)} className={control}>
+                    <option value="fecha_solicitud">Solicitud</option>
+                    <option value="fecha_factura">Factura</option>
+                  </select>
+                </label>
+                <label className={campo}>
+                  Desde
+                  <input type="date" value={desde} max={hasta || undefined} onChange={(e) => setDesde(e.target.value)} className={control} />
+                </label>
+                <label className={campo}>
+                  Hasta
+                  <input type="date" value={hasta} min={desde || undefined} onChange={(e) => setHasta(e.target.value)} className={control} />
+                </label>
+              </div>
+            </section>
+
+            <div ref={inicioLista} className="flex flex-wrap items-baseline justify-between gap-2">
+              <p className="text-sm text-zinc-600" role="status">
+                <span className="font-mono font-bold text-zinc-950">{filtradas.length}</span>{" "}
+                {filtradas.length === 1 ? "registro" : "registros"} · {TABS.find((t) => t.key === tab)?.descripcion}
+              </p>
+              {hayFiltrosActivos && (
+                <button type="button" onClick={limpiarFiltros} className="text-sm font-medium text-primary underline-offset-4 hover:underline">
+                  Limpiar filtros
                 </button>
-              )
-            })}
+              )}
+            </div>
+
+            {isLoading && <p className="py-20 text-center text-sm text-zinc-600">Cargando facturas…</p>}
+
+            {!isLoading && filtradas.length === 0 && (
+              <p className="rounded-xl border border-dashed border-zinc-300 bg-white py-16 text-center text-sm text-zinc-600">
+                Ningún registro cumple estos filtros.
+              </p>
+            )}
+
+            {!isLoading && filtradas.length > 0 && (
+              <>
+                <ul className="animate-in fade-in divide-y divide-zinc-200 overflow-hidden rounded-xl border border-zinc-200 bg-white duration-300">
+                  {visibles.map((s) => (
+                    <FacturaFila key={s.solicitud_id} solicitud={s} onVistaFacturacion={() => setVistaSolicitud(s)} />
+                  ))}
+                </ul>
+                <OcSolicitudesPagination currentPage={pagina} totalItems={filtradas.length} pageSize={POR_PAGINA} onPageChange={irAPagina} />
+              </>
+            )}
           </div>
-          {/* Descripción de la tab activa */}
-          <p className="text-xs text-muted-foreground mt-2 mb-5">
-            {TABS.find((t) => t.key === tab)?.descripcion}
-          </p>
-
-          {/* Loading */}
-          {isLoading && (
-            <div className="flex items-center justify-center py-24 text-muted-foreground text-sm">
-              <svg className="animate-spin h-5 w-5 mr-2 text-primary" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-              </svg>
-              Cargando facturas...
-            </div>
-          )}
-
-          {/* Empty */}
-          {!isLoading && filtradas.length === 0 && (
-            <div className="flex flex-col items-center justify-center py-24 text-muted-foreground">
-              <svg className="w-12 h-12 mb-3 text-border" viewBox="0 0 20 20" fill="currentColor">
-                <path fillRule="evenodd" d="M4 4a2 2 0 0 1 2-2h4.586A2 2 0 0 1 12 2.586L15.414 6A2 2 0 0 1 16 7.414V16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4Z" clipRule="evenodd" />
-              </svg>
-              <p className="text-sm">No hay facturas en esta categoría</p>
-            </div>
-          )}
-
-          {/* Lista */}
-          {!isLoading && filtradas.length > 0 && (
-            <div className="space-y-3">
-              {visibles.map((s) => (
-                <FacturaCard key={s.solicitud_id} solicitud={s} onVistaFacturacion={() => setVistaSolicitud(s)} />
-              ))}
-              <OcSolicitudesPagination
-                currentPage={pagina}
-                totalItems={filtradas.length}
-                pageSize={POR_PAGINA}
-                onPageChange={irAPagina}
-              />
-            </div>
-          )}
-      </PageLayout>
+        </div>
+      </FinancieroShell>
     </>
   )
 }
 
-// ── Tarjeta ───────────────────────────────────────────────────────────────────
+// ── Fila ──────────────────────────────────────────────────────────────────────
 
-function FacturaCard({
-  solicitud: s,
-  onVistaFacturacion,
-}: {
-  solicitud: SolicitudConFactura
-  onVistaFacturacion: () => void
-}) {
-  const navigate = useNavigate()
+function FacturaFila({ solicitud: s, onVistaFacturacion }: { solicitud: SolicitudConFactura; onVistaFacturacion: () => void }) {
+  async function verProforma() {
+    const resp = await api.get(`/api/financiero/facturas/${s.solicitud_id}/proforma`, { responseType: "blob" })
+    await abrirBlobEnNuevaVentana(resp.data as Blob, "proforma")
+  }
 
   return (
-    <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden hover:shadow-md transition-shadow">
-      <div className="p-5">
-        <div className="flex items-start justify-between gap-4">
-          {/* Left — info principal */}
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 mb-1 flex-wrap">
-              <span className="font-mono text-xs font-bold text-primary">
-                {s.consecutivo_os ?? "—"}
-              </span>
-              {(s.empresa_compra_nombre || s.plataforma) && (
-                <span
-                  className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-semibold text-slate-700 uppercase tracking-wide border border-slate-200"
-                  title="Empresa / plataforma de la compra"
-                >
-                  {s.empresa_compra_nombre ?? s.plataforma}
-                </span>
-              )}
-              <FacturaEstadoBadge estado={s.factura_estado} />
-            </div>
-            <p className="text-sm font-semibold text-foreground truncate">
-              {s.descripcion ?? "Sin descripción"}
-            </p>
-            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-              {s.proveedor_nombre && (
-                <span>Proveedor: <span className="text-foreground">{s.proveedor_nombre}</span></span>
-              )}
-              {s.area_solicitante && (
-                <span>Área: <span className="text-foreground">{s.area_solicitante}</span></span>
-              )}
-              {s.condicion && String(s.condicion).trim() !== "" && (
-                <span>Condición: <span className="text-foreground">{s.condicion}</span></span>
-              )}
-              {s.numero_oc && (
-                <span>OC: <span className="text-foreground font-mono">{s.numero_oc}</span></span>
-              )}
-              {s.forma_pago && (
-                <span>Pago: <span className="text-foreground">{s.forma_pago}</span></span>
-              )}
-              {s.tiene_proforma && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-yellow-100 px-2 py-0.5 text-[10px] font-bold text-yellow-700 uppercase tracking-wide">
-                  Anticipo
-                </span>
-              )}
-              {s.observaciones_seguimiento && String(s.observaciones_seguimiento).trim() !== "" && (
-                <span
-                  className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 border border-amber-100"
-                  title="Hay notas en la bitácora financiera"
-                >
-                  Bitácora
-                </span>
-              )}
-            </div>
-            {/* Botón proforma */}
-            {s.tiene_proforma && s.proforma_path && (
-              <button
-                onClick={async (e) => {
-                  e.stopPropagation()
-                  const resp = await api.get(
-                    `/api/financiero/facturas/${s.solicitud_id}/proforma`,
-                    { responseType: "blob" }
-                  )
-                  await abrirBlobEnNuevaVentana(resp.data as Blob, "proforma")
-                }}
-                className="mt-2 flex items-center gap-1.5 text-xs font-medium text-yellow-700 underline hover:text-yellow-900"
-              >
-                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.477 0 8.268 2.943 9.542 7-1.274 4.057-5.065 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                </svg>
-                Ver proforma
-              </button>
-            )}
-            {s.tiene_proforma && !s.proforma_path && (
-              <p className="mt-1 text-[10px] italic text-yellow-600">Proforma pendiente de subir por compras</p>
-            )}
-          </div>
-
-          {/* Center — valor */}
-          <div className="shrink-0 text-right hidden sm:block">
-            <p className="text-xs text-muted-foreground">Valor aprobado</p>
-            <p className="text-sm font-semibold text-foreground">{formatCOP(s.valor_aprobado)}</p>
-          </div>
-
-          {/* Right — acciones */}
-          <div className="shrink-0 flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={(e) => {
-                e.stopPropagation()
-                onVistaFacturacion()
-              }}
-            >
-              Vista facturación
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => navigate(`/financiero/facturas/${s.solicitud_id}`)}
-              className="text-primary hover:text-primary hover:bg-primary/10"
-            >
-              Ver detalle
-            </Button>
-          </div>
-        </div>
+    <li className="grid gap-3 px-4 py-3.5 transition-colors hover:bg-zinc-50 lg:grid-cols-[minmax(0,1fr)_9rem_8rem_auto] lg:items-center">
+      <div className="min-w-0">
+        <p className="flex flex-wrap items-center gap-x-2 text-xs text-zinc-600">
+          <span className="font-mono font-bold text-primary">{s.consecutivo_os ?? "—"}</span>
+          {s.numero_oc && <span className="font-mono">{s.numero_oc}</span>}
+          <span>{s.empresa_compra_nombre ?? s.plataforma}</span>
+        </p>
+        <Link to={`/financiero/facturas/${s.solicitud_id}`} className="block truncate text-sm font-semibold text-zinc-950 underline-offset-4 hover:underline">
+          {s.descripcion ?? "Sin descripción"}
+        </Link>
+        <p className="truncate text-xs text-zinc-600">
+          {[s.proveedor_nombre, s.area_solicitante, s.condicion, s.forma_pago].filter((v) => v?.trim()).join(" · ")}
+        </p>
+        {(s.tiene_proforma || s.observaciones_seguimiento?.trim()) && (
+          <p className="mt-1 flex flex-wrap gap-3 text-xs font-medium text-amber-800">
+            {s.tiene_proforma && (s.proforma_path
+              ? <button type="button" onClick={() => void verProforma()} className="underline underline-offset-2">Anticipo: ver proforma</button>
+              : <span>Anticipo: proforma pendiente de subir por compras</span>)}
+            {s.observaciones_seguimiento?.trim() && <span>Tiene bitácora</span>}
+          </p>
+        )}
       </div>
-    </div>
+      <div className="flex items-center gap-2 lg:flex-col lg:items-start lg:gap-1">
+        <FacturaEstadoBadge estado={s.factura_estado} />
+        <span className="text-xs text-zinc-600">Compra: {ESTADO_COMPRA[s.estado] ?? s.estado}</span>
+      </div>
+      <p className="font-mono text-sm font-semibold tabular-nums lg:text-right">
+        <span className="sr-only">Valor aprobado </span>
+        {formatCOP(s.valor_aprobado)}
+      </p>
+      <div className="flex gap-2 lg:justify-end">
+        <Button type="button" variant="ghost" size="sm" onClick={onVistaFacturacion}>Vista facturación</Button>
+        <Button variant="outline" size="sm" asChild>
+          <Link to={`/financiero/facturas/${s.solicitud_id}`}>Ver detalle</Link>
+        </Button>
+      </div>
+    </li>
   )
 }

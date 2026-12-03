@@ -64,7 +64,6 @@ const NuevaSolicitudPage = lazy(() => import("@/pages/operativo/NuevaSolicitudPa
 const PaquetesPage = lazy(() => import("@/pages/operativo/PaquetesPage").then((m) => ({ default: m.PaquetesPage })))
 const OperClientesPage = lazy(() => import("@/pages/operativo/OperClientesPage").then((m) => ({ default: m.OperClientesPage })))
 const GestionarTicketsPage = lazy(() => import("@/pages/operativo/GestionarTicketsPage").then((m) => ({ default: m.GestionarTicketsPage })))
-const FinancieroPage = lazy(() => import("@/pages/financiero/FinancieroPage").then((m) => ({ default: m.FinancieroPage })))
 const FacturasPage = lazy(() => import("@/pages/financiero/FacturasPage").then((m) => ({ default: m.FacturasPage })))
 const FacturaDetallePage = lazy(() => import("@/pages/financiero/FacturaDetallePage").then((m) => ({ default: m.FacturaDetallePage })))
 const FinancieroConfigPage = lazy(() => import("@/pages/financiero/FinancieroConfigPage").then((m) => ({ default: m.FinancieroConfigPage })))
@@ -629,7 +628,7 @@ export default function App() {
           path="/financiero"
           element={
             <FinancieroRoute>
-              <FinancieroPage />
+              <Navigate to="/financiero/facturas" replace />
             </FinancieroRoute>
           }
         />

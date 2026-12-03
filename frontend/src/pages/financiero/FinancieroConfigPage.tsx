@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { PageLayout } from "@/components/layout/PageLayout"
+import { FinancieroShell } from "@/components/financiero/FinancieroShell"
 import {
   useTiposGasto,
   useCrearTipoGasto,
@@ -16,10 +16,10 @@ import { Input } from "@/components/ui/input"
 
 export function FinancieroConfigPage() {
   return (
-    <PageLayout title="Financiero — Configuración" mainClassName="flex-1 overflow-y-auto px-6 py-8 space-y-8">
+    <FinancieroShell mainClassName="flex-1 overflow-y-auto px-6 py-8 space-y-8">
           <TiposGastoSection />
           <CuentasContablesSection />
-    </PageLayout>
+    </FinancieroShell>
   )
 }
 

@@ -4,12 +4,13 @@ import { abrirBlobEnNuevaVentana } from "@/lib/archivos"
 import { useState, useRef, useEffect } from "react"
 import { useDraft, useAutosaveDraft, useDeleteDraft } from "@/hooks/useDraft"
 import { useNavigate, useParams } from "react-router-dom"
-import { PageLayout } from "@/components/layout/PageLayout"
+import { FinancieroShell } from "@/components/financiero/FinancieroShell"
 import {
   useSolicitudFinancieroDetalle,
   useFactura,
   useSubirFactura,
   useActualizarFactura,
+  useValidarFactura,
   useEliminarFactura,
   useFacturaCuentas,
   useCuentasContables,
@@ -70,6 +71,7 @@ export function FacturaDetallePage() {
 
   const subirFactura = useSubirFactura()
   const actualizarFactura = useActualizarFactura()
+  const validarFactura = useValidarFactura()
   const eliminarFactura = useEliminarFactura()
   const actualizarSeguimiento = useActualizarSeguimientoFinanciero()
 
@@ -244,15 +246,15 @@ export function FacturaDetallePage() {
 
   if (loadingSolicitud) {
     return (
-      <PageLayout title="Financiero" mainClassName="flex-1 flex items-center justify-center text-muted-foreground text-sm">
+      <FinancieroShell mainClassName="flex-1 flex items-center justify-center text-muted-foreground text-sm">
         Cargando…
-      </PageLayout>
+      </FinancieroShell>
     )
   }
 
   if (errorSolicitud || !solicitud) {
     return (
-      <PageLayout title="Financiero" mainClassName="flex-1 flex flex-col items-center justify-center gap-3 p-6">
+      <FinancieroShell mainClassName="flex-1 flex flex-col items-center justify-center gap-3 p-6">
         <p className="text-sm text-muted-foreground">Esta solicitud no está disponible en Financiero o no existe.</p>
         <Button
           type="button"
@@ -262,7 +264,7 @@ export function FacturaDetallePage() {
         >
           Volver al listado
         </Button>
-      </PageLayout>
+      </FinancieroShell>
     )
   }
 
@@ -303,7 +305,7 @@ export function FacturaDetallePage() {
           </div>
         </DialogContent>
       </Dialog>
-      <PageLayout title="Financiero">
+      <FinancieroShell>
           {/* Back button */}
           <Button
             variant="ghost"
@@ -729,6 +731,18 @@ export function FacturaDetallePage() {
                             {eliminarFactura.isPending ? "Eliminando…" : "Eliminar"}
                           </Button>
                           <div className="flex gap-2">
+                            {factura && factura.estado !== "validada" && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => validarFactura.mutate(factura.id)}
+                                // Con cambios sin guardar se valida al guardar; un borrador en blanco no tiene qué validar
+                                disabled={formDirty || validarFactura.isPending || (!factura.numero_factura && factura.valor_factura == null)}
+                              >
+                                {validarFactura.isPending ? "Validando…" : "Validar factura"}
+                              </Button>
+                            )}
                             <Button
                               size="sm"
                               onClick={handleGuardar}
@@ -737,6 +751,14 @@ export function FacturaDetallePage() {
                               {actualizarFactura.isPending ? "Guardando…" : "Guardar cambios"}
                             </Button>
                           </div>
+                        {validarFactura.isError && (
+                          <p role="alert" className="w-full text-right text-xs text-red-700">No se pudo validar la factura. Intenta de nuevo.</p>
+                        )}
+                        {validarFactura.data?.some((v) => !v.cumple) && (
+                          <ul role="status" className="w-full space-y-0.5 text-right text-xs text-red-700">
+                            {validarFactura.data.filter((v) => !v.cumple).map((v) => <li key={v.id}>{v.observacion}</li>)}
+                          </ul>
+                        )}
                         </div>
                       </>
                     )}
@@ -887,7 +909,7 @@ export function FacturaDetallePage() {
               </section>
             )}
           </div>
-        </PageLayout>
+        </FinancieroShell>
     </>
   )
 }
