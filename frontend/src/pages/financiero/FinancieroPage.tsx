@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 
 export function FinancieroPage() {
   const { data: solicitudesFinanciero } = useSolicitudesFinanciero()
-  const sinFactura = solicitudesFinanciero?.filter((s) => !s.factura_id).length ?? 0
+  const sinFactura = solicitudesFinanciero?.filter((s) => !s.factura_estado).length ?? 0
   const user = useAuthStore((s) => s.user)
   const isAdmin = user?.role === "admin"
 

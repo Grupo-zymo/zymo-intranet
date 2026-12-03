@@ -1,5 +1,5 @@
 import { abrirBlobEnNuevaVentana } from "@/lib/archivos"
-import { useState, useMemo } from "react"
+import { useState, useMemo, useRef } from "react"
 import { useNavigate } from "react-router-dom"
 import { PageLayout } from "@/components/layout/PageLayout"
 import { useSolicitudesFinanciero } from "@/hooks/useFinanciero"
@@ -10,6 +10,13 @@ import { Combobox } from "@/components/ui/Combobox"
 import type { ComboboxOption } from "@/components/ui/Combobox"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
+import { Input } from "@/components/ui/input"
+import { OcSolicitudesPagination } from "@/components/oc/OcSolicitudesPagination"
+import { fechaLocal } from "@/lib/fechaLocal"
+
+const POR_PAGINA = 20
+
+type CampoFecha = "fecha_solicitud" | "fecha_factura"
 
 // ── Tipos de tab ──────────────────────────────────────────────────────────────
 
@@ -26,7 +33,7 @@ const TABS: { key: TabKey; label: string; descripcion: string }[] = [
 /** Cuenta los ítems de un tab sobre el conjunto ya pre-filtrado por proveedor/plataforma. */
 function contarPorTab(base: SolicitudConFactura[], key: TabKey): number {
   if (key === "todas") return base.length
-  if (key === "sin_factura") return base.filter((s) => !s.factura_id).length
+  if (key === "sin_factura") return base.filter((s) => !s.factura_estado).length
   return base.filter((s) => s.factura_estado === key).length
 }
 
@@ -42,8 +49,8 @@ function formatCOP(value: number | null): string {
   }).format(value)
 }
 
-function FacturaEstadoBadge({ facturaId, facturaEstado }: { facturaId: string | null; facturaEstado: EstadoFactura | null }) {
-  if (!facturaId) {
+function FacturaEstadoBadge({ estado }: { estado: EstadoFactura | null }) {
+  if (!estado) {
     return (
       <span className="inline-block rounded-full px-2.5 py-0.5 text-xs font-medium bg-muted text-muted-foreground">
         Sin factura
@@ -55,7 +62,6 @@ function FacturaEstadoBadge({ facturaId, facturaEstado }: { facturaId: string | 
     validada: { label: "Validada", className: "bg-green-100 text-green-700" },
     con_diferencias: { label: "Con diferencias", className: "bg-red-100 text-red-700" },
   }
-  const estado = facturaEstado ?? "pendiente"
   const { label, className } = cfg[estado]
   return (
     <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${className}`}>
@@ -74,6 +80,10 @@ export function FacturasPage() {
   const [filtroProveedor, setFiltroProveedor] = useState<string | null>(null)
   const [filtroPlataforma, setFiltroPlataforma] = useState<string | null>(null)
   const [filtroArea, setFiltroArea] = useState<string | null>(null)
+  const [campoFecha, setCampoFecha] = useState<CampoFecha>("fecha_solicitud")
+  const [desde, setDesde] = useState("")
+  const [hasta, setHasta] = useState("")
+  const inicioLista = useRef<HTMLDivElement>(null)
 
   // Opciones únicas para los combobox, derivadas de los datos cargados
   const opcionesProveedor: ComboboxOption[] = useMemo(() => {
@@ -113,24 +123,43 @@ export function FacturasPage() {
         if (filtroProveedor && s.proveedor_nombre !== filtroProveedor) return false
         if (filtroPlataforma && s.plataforma !== filtroPlataforma) return false
         if (filtroArea && s.area_solicitante !== filtroArea) return false
+        if (desde || hasta) {
+          const fecha = fechaLocal(s[campoFecha])
+          if (!fecha || (desde && fecha < desde) || (hasta && fecha > hasta)) return false
+        }
         return true
       }),
-    [solicitudes, filtroProveedor, filtroPlataforma, filtroArea],
+    [solicitudes, filtroProveedor, filtroPlataforma, filtroArea, campoFecha, desde, hasta],
   )
 
   // Filtrado final: proveedor + plataforma + tab activo
   const filtradas = useMemo(() => {
     if (tab === "todas") return filtradoBase
-    if (tab === "sin_factura") return filtradoBase.filter((s) => !s.factura_id)
+    if (tab === "sin_factura") return filtradoBase.filter((s) => !s.factura_estado)
     return filtradoBase.filter((s) => s.factura_estado === tab)
   }, [filtradoBase, tab])
 
-  const hayFiltrosActivos = filtroProveedor !== null || filtroPlataforma !== null || filtroArea !== null
+  // La página elegida solo vale para su combinación de filtros; con otra combinación se muestra la 1.
+  const claveFiltros = [tab, filtroProveedor, filtroPlataforma, filtroArea, campoFecha, desde, hasta].join("|")
+  const [paginacion, setPaginacion] = useState({ clave: claveFiltros, pagina: 1 })
+  const totalPaginas = Math.max(1, Math.ceil(filtradas.length / POR_PAGINA))
+  const pagina = paginacion.clave === claveFiltros ? Math.min(paginacion.pagina, totalPaginas) : 1
+  const visibles = filtradas.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA)
+
+  function irAPagina(n: number) {
+    setPaginacion({ clave: claveFiltros, pagina: n })
+    inicioLista.current?.scrollIntoView({ block: "start" })
+  }
+
+  const hayFiltrosActivos =
+    filtroProveedor !== null || filtroPlataforma !== null || filtroArea !== null || desde !== "" || hasta !== ""
 
   function limpiarFiltros() {
     setFiltroProveedor(null)
     setFiltroPlataforma(null)
     setFiltroArea(null)
+    setDesde("")
+    setHasta("")
   }
 
   return (
@@ -162,7 +191,7 @@ export function FacturasPage() {
             </p>
           </div>
 
-          {/* Filtros por proveedor y plataforma */}
+          {/* Filtros */}
           <div className="flex flex-wrap items-center gap-3 mb-4">
             <div className="flex items-center gap-2 min-w-0">
               <Label className="text-xs whitespace-nowrap">Proveedor</Label>
@@ -194,6 +223,28 @@ export function FacturasPage() {
                 className="w-48"
               />
             </div>
+            <div className="flex flex-wrap items-center gap-3 min-w-0">
+              <div className="flex items-center gap-2">
+                <Label htmlFor="fin-campo-fecha" className="text-xs whitespace-nowrap">Fecha de</Label>
+                <select
+                  id="fin-campo-fecha"
+                  value={campoFecha}
+                  onChange={(e) => setCampoFecha(e.target.value as CampoFecha)}
+                  className="h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                >
+                  <option value="fecha_solicitud">Solicitud</option>
+                  <option value="fecha_factura">Factura</option>
+                </select>
+              </div>
+              <div className="flex items-center gap-2">
+                <Label htmlFor="fin-desde" className="w-12 text-xs sm:w-auto">Desde</Label>
+                <Input id="fin-desde" type="date" value={desde} max={hasta || undefined} onChange={(e) => setDesde(e.target.value)} className="w-40 text-sm" />
+              </div>
+              <div className="flex items-center gap-2">
+                <Label htmlFor="fin-hasta" className="w-12 text-xs sm:w-auto">Hasta</Label>
+                <Input id="fin-hasta" type="date" value={hasta} min={desde || undefined} onChange={(e) => setHasta(e.target.value)} className="w-40 text-sm" />
+              </div>
+            </div>
             {hayFiltrosActivos && (
               <Button
                 type="button"
@@ -208,6 +259,7 @@ export function FacturasPage() {
           </div>
 
           {/* Tabs */}
+          <div ref={inicioLista} />
           <div className="flex gap-1 border-b border-border">
             {TABS.map((t) => {
               const conteo = contarPorTab(filtradoBase, t.key)
@@ -267,9 +319,15 @@ export function FacturasPage() {
           {/* Lista */}
           {!isLoading && filtradas.length > 0 && (
             <div className="space-y-3">
-              {filtradas.map((s) => (
+              {visibles.map((s) => (
                 <FacturaCard key={s.solicitud_id} solicitud={s} onVistaFacturacion={() => setVistaSolicitud(s)} />
               ))}
+              <OcSolicitudesPagination
+                currentPage={pagina}
+                totalItems={filtradas.length}
+                pageSize={POR_PAGINA}
+                onPageChange={irAPagina}
+              />
             </div>
           )}
       </PageLayout>
@@ -306,7 +364,7 @@ function FacturaCard({
                   {s.empresa_compra_nombre ?? s.plataforma}
                 </span>
               )}
-              <FacturaEstadoBadge facturaId={s.factura_id} facturaEstado={s.factura_estado} />
+              <FacturaEstadoBadge estado={s.factura_estado} />
             </div>
             <p className="text-sm font-semibold text-foreground truncate">
               {s.descripcion ?? "Sin descripción"}

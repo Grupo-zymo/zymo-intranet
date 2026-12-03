@@ -23,6 +23,7 @@ export interface SolicitudConFactura {
   /** Condición indicada por el operativo en la solicitud (ej. términos de pago / condición comercial). */
   condicion: string | null
   estado: EstadoOC
+  fecha_solicitud: string | null
   fecha_en_plataforma: string | null
   fecha_recibido: string | null
   // Anticipo / proforma — seguimiento

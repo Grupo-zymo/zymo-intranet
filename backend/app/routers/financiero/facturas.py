@@ -56,6 +56,7 @@ class SolicitudConFacturaRead(BaseModel):
     empresa_compra_nombre: Optional[str] = None
     condicion: Optional[str] = None
     estado: str
+    fecha_solicitud: Optional[datetime] = None
     fecha_en_plataforma: Optional[datetime]
     fecha_recibido: Optional[datetime]
     # Anticipo / proforma
@@ -463,6 +464,39 @@ def _visible_en_lista_financiero(sol: SolicitudOC) -> bool:
     return False
 
 
+def _estado_factura_visible(factura: Optional[FacturaProveedor]) -> Optional[str]:
+    """Un borrador en blanco (se crea al abrir el detalle) cuenta como "Sin factura": estado None."""
+    if factura is None:
+        return None
+    vacia = (
+        factura.estado == EstadoFactura.pendiente
+        and not factura.pdf_path
+        and not (factura.numero_factura or "").strip()
+        and factura.valor_factura is None
+    )
+    return None if vacia else factura.estado
+
+
+def _referencia_validacion(
+    sol: Optional[SolicitudOC], oc_db: Session
+) -> tuple[Optional[OrdenCompra], Optional[CotizacionProveedor]]:
+    """Orden y cotización contra las que se valida. Sin orden registrada (compras restauradas)
+    vale la cotización aprobada, solo desde que la compra ya es elegible para factura."""
+    if sol is None:
+        return None, None
+    orden = oc_db.exec(select(OrdenCompra).where(OrdenCompra.solicitud_id == sol.id)).first()
+    if orden:
+        return orden, oc_db.get(CotizacionProveedor, orden.cotizacion_id)
+    if sol.estado not in _ESTADOS_ELEGIBLES:
+        return None, None
+    return None, oc_db.exec(
+        select(CotizacionProveedor).where(
+            CotizacionProveedor.solicitud_id == sol.id,
+            CotizacionProveedor.aprobada == True,  # noqa: E712
+        )
+    ).first()
+
+
 def _fila_solicitud_financiero(
     sol: SolicitudOC,
     oc_db: Session,
@@ -501,6 +535,7 @@ def _fila_solicitud_financiero(
         empresa_compra_nombre=empresa_nombre,
         condicion=sol.condicion,
         estado=sol.estado,
+        fecha_solicitud=sol.created_at,
         fecha_en_plataforma=sol.fecha_en_plataforma,
         fecha_recibido=sol.fecha_recibido,
         tiene_proforma=sol.tiene_proforma,
@@ -516,7 +551,7 @@ def _fila_solicitud_financiero(
         orden_id=orden.id if orden else None,
         numero_oc=orden.numero_oc if orden else None,
         factura_id=factura.id if factura else None,
-        factura_estado=factura.estado if factura else None,
+        factura_estado=_estado_factura_visible(factura),
         numero_factura=factura.numero_factura if factura else None,
         valor_factura=factura.valor_factura if factura else None,
         fecha_factura=factura.fecha_factura if factura else None,
@@ -549,7 +584,9 @@ def listar_facturas(
             SolicitudOC.estado.in_([e.value for e in _PROFORMA_SEGUIMIENTO_ESTADOS]),
         ),
     )
-    solicitudes = oc_db.exec(select(SolicitudOC).where(cond)).all()
+    solicitudes = oc_db.exec(
+        select(SolicitudOC).where(cond).order_by(SolicitudOC.created_at.desc())
+    ).all()
     return [_fila_solicitud_financiero(s, oc_db, fin_db, db) for s in solicitudes]
 
 
@@ -890,10 +927,9 @@ async def subir_factura(
     fin_db.refresh(factura)
 
     # Validar automáticamente al subir: compara número, valor y fecha contra la OC.
-    # Si la OC existe, actualiza el estado a validada/con_diferencias en el mismo acto.
-    if orden:
-        _ejecutar_validacion(factura, orden, cotizacion, fin_db)
-        fin_db.refresh(factura)
+    # Actualiza el estado a validada/con_diferencias en el mismo acto.
+    _ejecutar_validacion(factura, orden, cotizacion, fin_db)
+    fin_db.refresh(factura)
 
     return factura  # type: ignore[return-value]
 
@@ -981,14 +1017,12 @@ def actualizar_factura(
 
     # Re-ejecutar validación automáticamente al guardar cambios manuales,
     # para que el estado refleje los datos actualizados sin requerir acción extra.
-    orden = oc_db.exec(
-        select(OrdenCompra).where(OrdenCompra.solicitud_id == factura.solicitud_id)
-    ).first()
-    if orden:
-        cotizacion = oc_db.get(CotizacionProveedor, orden.cotizacion_id)
-        if cotizacion:
-            _ejecutar_validacion(factura, orden, cotizacion, fin_db)
-            fin_db.refresh(factura)
+    orden, cotizacion = _referencia_validacion(
+        oc_db.get(SolicitudOC, factura.solicitud_id), oc_db
+    )
+    if cotizacion:
+        _ejecutar_validacion(factura, orden, cotizacion, fin_db)
+        fin_db.refresh(factura)
 
     return factura  # type: ignore[return-value]
 
@@ -1051,20 +1085,13 @@ def validar_factura(
     if not factura:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Factura no encontrada.")
 
-    orden = oc_db.exec(
-        select(OrdenCompra).where(OrdenCompra.solicitud_id == factura.solicitud_id)
-    ).first()
-    if not orden:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="No hay orden de compra para esta solicitud; no se puede validar contra la OC.",
-        )
-
-    cotizacion = oc_db.get(CotizacionProveedor, orden.cotizacion_id)
+    orden, cotizacion = _referencia_validacion(
+        oc_db.get(SolicitudOC, factura.solicitud_id), oc_db
+    )
     if not cotizacion:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="La OC no tiene cotización asociada en oc.db.",
+            detail="No hay orden de compra ni cotización aprobada contra la cual validar.",
         )
 
     _ejecutar_validacion(factura, orden, cotizacion, fin_db)
@@ -1117,16 +1144,16 @@ def descargar_oc(
 
 def _ejecutar_validacion(
     factura: FacturaProveedor,
-    orden: OrdenCompra,
+    orden: Optional[OrdenCompra],
     cotizacion: CotizacionProveedor,
     fin_db: Session,
 ) -> None:
-    """Compara la factura con los datos de la OC emitida (cotización vinculada a `orden`).
+    """Compara la factura con la cotización de la OC (o la aprobada, si no hay orden registrada).
 
     Los importes y proveedor en la OC provienen de esa cotización; la referencia normativa es la OC
     generada a partir de ella.
     """
-    if cotizacion.id != orden.cotizacion_id:
+    if orden and cotizacion.id != orden.cotizacion_id:
         log.warning(
             "[validación] cotización %s no coincide con orden.cotizacion_id %s — usando datos de la orden",
             cotizacion.id,
