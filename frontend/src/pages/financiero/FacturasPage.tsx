@@ -12,7 +12,8 @@ import type { ComboboxOption } from "@/components/ui/Combobox"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { OcSolicitudesPagination } from "@/components/oc/OcSolicitudesPagination"
-import { fechaLocal } from "@/lib/fechaLocal"
+import { fechaCorta, fechaLocal } from "@/lib/fechaLocal"
+import { useEstadoSesion } from "@/lib/useEstadoSesion"
 
 const POR_PAGINA = 20
 
@@ -87,18 +88,18 @@ function FacturaEstadoBadge({ estado }: { estado: EstadoFactura | null }) {
 
 export function FacturasPage() {
   const { data: solicitudes = [], isLoading } = useSolicitudesFinanciero()
-  const [tab, setTab] = useState<TabKey>("todas")
+  const [tab, setTab] = useEstadoSesion<TabKey>("fin.facturas.tab", "todas")
   const [vistaSolicitud, setVistaSolicitud] = useState<SolicitudConFactura | null>(null)
-  const [filtroProveedor, setFiltroProveedor] = useState<string | null>(null)
-  const [filtroPlataforma, setFiltroPlataforma] = useState<string | null>(null)
-  const [filtroArea, setFiltroArea] = useState<string | null>(null)
-  const [filtroCompra, setFiltroCompra] = useState("")
-  const [filtroAnticipo, setFiltroAnticipo] = useState<"" | "con" | "sin">("")
-  const [busqueda, setBusqueda] = useState("")
-  const [filtrosAbiertos, setFiltrosAbiertos] = useState(false)
-  const [campoFecha, setCampoFecha] = useState<CampoFecha>("fecha_solicitud")
-  const [desde, setDesde] = useState("")
-  const [hasta, setHasta] = useState("")
+  const [filtroProveedor, setFiltroProveedor] = useEstadoSesion<string | null>("fin.facturas.filtroProveedor", null)
+  const [filtroPlataforma, setFiltroPlataforma] = useEstadoSesion<string | null>("fin.facturas.filtroPlataforma", null)
+  const [filtroArea, setFiltroArea] = useEstadoSesion<string | null>("fin.facturas.filtroArea", null)
+  const [filtroCompra, setFiltroCompra] = useEstadoSesion("fin.facturas.filtroCompra", "")
+  const [filtroAnticipo, setFiltroAnticipo] = useEstadoSesion<"" | "con" | "sin">("fin.facturas.filtroAnticipo", "")
+  const [busqueda, setBusqueda] = useEstadoSesion("fin.facturas.busqueda", "")
+  const [filtrosAbiertos, setFiltrosAbiertos] = useEstadoSesion("fin.facturas.filtrosAbiertos", false)
+  const [campoFecha, setCampoFecha] = useEstadoSesion<CampoFecha>("fin.facturas.campoFecha", "fecha_solicitud")
+  const [desde, setDesde] = useEstadoSesion("fin.facturas.desde", "")
+  const [hasta, setHasta] = useEstadoSesion("fin.facturas.hasta", "")
   const inicioLista = useRef<HTMLDivElement>(null)
 
   // Opciones únicas para los combobox, derivadas de los datos cargados
@@ -164,7 +165,7 @@ export function FacturasPage() {
 
   // La página elegida solo vale para su combinación de filtros; con otra combinación se muestra la 1.
   const claveFiltros = [tab, filtroCompra, filtroAnticipo, busqueda, filtroProveedor, filtroPlataforma, filtroArea, campoFecha, desde, hasta].join("|")
-  const [paginacion, setPaginacion] = useState({ clave: claveFiltros, pagina: 1 })
+  const [paginacion, setPaginacion] = useEstadoSesion("fin.facturas.paginacion", { clave: claveFiltros, pagina: 1 })
   const totalPaginas = Math.max(1, Math.ceil(filtradas.length / POR_PAGINA))
   const pagina = paginacion.clave === claveFiltros ? Math.min(paginacion.pagina, totalPaginas) : 1
   const visibles = filtradas.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA)
@@ -440,6 +441,12 @@ function FacturaCard({
               {s.descripcion ?? "Sin descripción"}
             </p>
             <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+              {s.fecha_solicitud && (
+                <span>Solicitud: <span className="font-mono font-medium text-foreground">{fechaCorta(s.fecha_solicitud)}</span></span>
+              )}
+              {s.fecha_factura && (
+                <span>Factura: <span className="font-mono font-medium text-foreground">{fechaCorta(s.fecha_factura)}</span></span>
+              )}
               {s.proveedor_nombre && (
                 <span>Proveedor: <span className="text-foreground">{s.proveedor_nombre}</span></span>
               )}
