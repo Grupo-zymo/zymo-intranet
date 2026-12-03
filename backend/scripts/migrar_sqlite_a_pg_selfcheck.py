@@ -66,7 +66,9 @@ def crear_bases(carpeta: Path) -> None:
         CREATE TABLE ptc_empresa (id INTEGER PRIMARY KEY, nombre TEXT);
         INSERT INTO ptc_empresa VALUES (1, 'Antigua');""")
     sql("sgc.db", "CREATE TABLE sgc_proveedores (id CHAR(32) PRIMARY KEY, nombre TEXT, activo BOOLEAN, created_at DATETIME, sobra TEXT);")
-    sql("gerencial.db", "CREATE TABLE gerencial_ordenes (id TEXT PRIMARY KEY, creada_por_id INTEGER);")
+    sql("gerencial.db", """CREATE TABLE gerencial_ordenes (id TEXT PRIMARY KEY, creada_por_id INTEGER, creada_por_nombre TEXT,
+        destinatario_id INTEGER, destinatario_nombre TEXT, destinatario_area TEXT, titulo TEXT, descripcion TEXT, estado TEXT,
+        notificacion_enviada BOOLEAN, created_at DATETIME, updated_at DATETIME);""")
 
 
 def completa(url: str) -> None:

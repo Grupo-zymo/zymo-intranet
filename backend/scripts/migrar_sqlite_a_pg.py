@@ -6,6 +6,17 @@ Migra los SQLite del backend (oc, financiero, personal, sgc, gerencial) a Postgr
 
 Correr con el backend DETENIDO y antes de arrancar la versión nueva (si ya arrancó, las tablas pueden tener datos y el
 script se niega a cargar). Los .db se abren en solo lectura. Todo va en una transacción: o cuadra completo o no queda nada.
+Día del corte (en el servidor). El push a master despliega solo: si el backend nuevo arranca ANTES de migrar, los usuarios
+ven los módulos vacíos y el script se niega a cargar.
+    1. ops/backup/daily-copy.sh  (con el backend aún arriba) y confirmar que terminó OK.
+    2. Desactivar temporalmente el webhook de despliegue (~/webhook/deploy-intranet.sh).
+    3. docker compose stop backend
+    4. Subir la rama a master, git pull en el servidor y docker compose build backend   (sin `up`)
+    5. docker compose run --rm --no-deps backend python scripts/migrar_sqlite_a_pg.py /app/data
+    6. Solo si terminó con "MIGRACIÓN OK": docker compose up -d backend, probar y reactivar el webhook.
+Si falla en el paso 5 no queda ningún dato cargado: se vuelve al commit anterior, build y up (los .db siguen intactos).
+Una vez que los usuarios escriben en PostgreSQL ya no hay regreso a los .db sin perder esos cambios.
+
 Sale con código 1 si una tabla o columna del origen no tiene destino, si un valor no se puede convertir, si una tabla
 destino ya tiene datos o si al final no cuadran los conteos o las sumas de las columnas decimales (dinero).
 """
@@ -61,7 +72,7 @@ def convertir(valor, tipo: str):
         n = float(valor)
         if not n.is_integer():
             raise ValueError("no es entero")
-        return int(valor) if not isinstance(valor, str) else int(n)
+        return int(n) if isinstance(valor, str) else int(valor)
     if tipo == "float":
         n = float(valor)
         if not math.isfinite(n):
@@ -287,7 +298,7 @@ def migrar(carpeta: Path, url: str) -> None:
                     b = math.fsum(float(r[0]) for r in conn.execute(text(f"SELECT {q(n)} FROM {esquema}.{q(t)}")) if r[0] is not None)
                     if not math.isclose(a, b, rel_tol=1e-12, abs_tol=0.001):
                         problemas.append(f"{esquema}.{t}.{n}: suma origen {a!r} ≠ destino {b!r}")
-                    sumas.append(f"Σ{n}={b:,.2f}")
+                    sumas.append(f"suma {n}={b:,.2f}")
                 resumen.append(f"  {esquema}.{t}: {despues} filas  {' '.join(sumas)}")
             if problemas:
                 raise Fallo("\n".join(problemas))
