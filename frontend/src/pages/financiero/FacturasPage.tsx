@@ -43,11 +43,11 @@ const TABS: { key: TabKey; label: string; descripcion: string }[] = [
   { key: "con_diferencias", label: "Con diferencias", descripcion: "Facturas con campos que no coinciden con la referencia de la OC." },
 ]
 
-/** Cuenta los ítems de un tab sobre el conjunto ya pre-filtrado por proveedor/plataforma. */
-function contarPorTab(base: SolicitudConFactura[], key: TabKey): number {
-  if (key === "todas") return base.length
-  if (key === "sin_factura") return base.filter((s) => !s.factura_estado).length
-  return base.filter((s) => s.factura_estado === key).length
+/** Registros de una pestaña sobre el conjunto ya filtrado; también da su conteo. */
+function filtrarPorTab(base: SolicitudConFactura[], key: TabKey): SolicitudConFactura[] {
+  if (key === "todas") return base
+  if (key === "sin_factura") return base.filter((s) => !s.factura_estado)
+  return base.filter((s) => s.factura_estado === key)
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -93,6 +93,7 @@ export function FacturasPage() {
   const [filtroPlataforma, setFiltroPlataforma] = useState<string | null>(null)
   const [filtroArea, setFiltroArea] = useState<string | null>(null)
   const [filtroCompra, setFiltroCompra] = useState("")
+  const [filtroAnticipo, setFiltroAnticipo] = useState<"" | "con" | "sin">("")
   const [busqueda, setBusqueda] = useState("")
   const [filtrosAbiertos, setFiltrosAbiertos] = useState(false)
   const [campoFecha, setCampoFecha] = useState<CampoFecha>("fecha_solicitud")
@@ -136,6 +137,7 @@ export function FacturasPage() {
     const texto = busqueda.trim().toLowerCase()
     return solicitudes.filter((s) => {
         if (filtroCompra && s.estado !== filtroCompra) return false
+        if (filtroAnticipo && Boolean(s.tiene_proforma) !== (filtroAnticipo === "con")) return false
         if (texto && ![s.consecutivo_os, s.numero_oc, s.numero_factura, s.proveedor_nombre, s.descripcion].some((v) => v?.toLowerCase().includes(texto))) return false
         if (filtroProveedor && s.proveedor_nombre !== filtroProveedor) return false
         if (filtroPlataforma && s.plataforma !== filtroPlataforma) return false
@@ -146,7 +148,7 @@ export function FacturasPage() {
         }
         return true
       })
-  }, [solicitudes, filtroCompra, busqueda, filtroProveedor, filtroPlataforma, filtroArea, campoFecha, desde, hasta])
+  }, [solicitudes, filtroCompra, filtroAnticipo, busqueda, filtroProveedor, filtroPlataforma, filtroArea, campoFecha, desde, hasta])
 
   // Estados de compra presentes en los datos, con cuántas hay de cada uno
   const opcionesCompra = useMemo(
@@ -157,15 +159,11 @@ export function FacturasPage() {
     [solicitudes],
   )
 
-  // Filtrado final: proveedor + plataforma + tab activo
-  const filtradas = useMemo(() => {
-    if (tab === "todas") return filtradoBase
-    if (tab === "sin_factura") return filtradoBase.filter((s) => !s.factura_estado)
-    return filtradoBase.filter((s) => s.factura_estado === tab)
-  }, [filtradoBase, tab])
+  // Filtrado final: pestaña activa
+  const filtradas = useMemo(() => filtrarPorTab(filtradoBase, tab), [filtradoBase, tab])
 
   // La página elegida solo vale para su combinación de filtros; con otra combinación se muestra la 1.
-  const claveFiltros = [tab, filtroCompra, busqueda, filtroProveedor, filtroPlataforma, filtroArea, campoFecha, desde, hasta].join("|")
+  const claveFiltros = [tab, filtroCompra, filtroAnticipo, busqueda, filtroProveedor, filtroPlataforma, filtroArea, campoFecha, desde, hasta].join("|")
   const [paginacion, setPaginacion] = useState({ clave: claveFiltros, pagina: 1 })
   const totalPaginas = Math.max(1, Math.ceil(filtradas.length / POR_PAGINA))
   const pagina = paginacion.clave === claveFiltros ? Math.min(paginacion.pagina, totalPaginas) : 1
@@ -177,13 +175,14 @@ export function FacturasPage() {
   }
 
   const hayFiltrosActivos =
-    filtroCompra !== "" || busqueda !== "" || filtroProveedor !== null || filtroPlataforma !== null || filtroArea !== null || desde !== "" || hasta !== ""
+    filtroCompra !== "" || filtroAnticipo !== "" || busqueda !== "" || filtroProveedor !== null || filtroPlataforma !== null || filtroArea !== null || desde !== "" || hasta !== ""
 
   // Cuántos filtros del panel hay puestos: con el panel cerrado es la única pista de que la lista está recortada
-  const filtrosPuestos = [filtroCompra, filtroProveedor, filtroPlataforma, filtroArea, desde || hasta].filter(Boolean).length
+  const filtrosPuestos = [filtroCompra, filtroAnticipo, filtroProveedor, filtroPlataforma, filtroArea, desde || hasta].filter(Boolean).length
 
   function limpiarFiltros() {
     setFiltroCompra("")
+    setFiltroAnticipo("")
     setBusqueda("")
     setFiltroProveedor(null)
     setFiltroPlataforma(null)
@@ -268,6 +267,18 @@ export function FacturasPage() {
                 </select>
               </label>
               <label className={`${CAMPO} col-span-2 sm:col-span-1`}>
+                <span className="font-semibold text-foreground">Anticipo</span>
+                <select
+                  value={filtroAnticipo}
+                  onChange={(e) => setFiltroAnticipo(e.target.value as "" | "con" | "sin")}
+                  className={`${CONTROL} ${filtroAnticipo ? "border-primary font-medium" : ""}`}
+                >
+                  <option value="">Todas</option>
+                  <option value="con">Con anticipo ({solicitudes.filter((s) => s.tiene_proforma).length})</option>
+                  <option value="sin">Sin anticipo ({solicitudes.filter((s) => !s.tiene_proforma).length})</option>
+                </select>
+              </label>
+              <label className={`${CAMPO} col-span-2 sm:col-span-1`}>
                 Proveedor
                 <Combobox
                   options={opcionesProveedor}
@@ -318,7 +329,7 @@ export function FacturasPage() {
           <p className="mb-1 text-xs font-semibold text-foreground">Estado de la factura</p>
           <div role="tablist" aria-label="Estado de la factura" className="flex flex-wrap gap-x-1 border-b border-border">
             {TABS.map((t) => {
-              const conteo = contarPorTab(filtradoBase, t.key)
+              const conteo = filtrarPorTab(filtradoBase, t.key).length
               return (
                 <button
                   key={t.key}
