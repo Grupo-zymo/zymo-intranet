@@ -37,8 +37,8 @@ type TabKey = "todas" | "sin_factura" | "pendiente" | "validada" | "con_diferenc
 
 const TABS: { key: TabKey; label: string; descripcion: string }[] = [
   { key: "todas", label: "Todas", descripcion: "Todas las OCs elegibles para facturación." },
+  { key: "pendiente", label: "Pendiente", descripcion: "Factura cargada pero pendiente de validación frente a la OC." },
   { key: "sin_factura", label: "Sin factura", descripcion: "OC aprobada pero sin factura registrada aún." },
-  { key: "pendiente", label: "Sin validar", descripcion: "Factura cargada pero pendiente de validación frente a la OC." },
   { key: "validada", label: "Validadas", descripcion: "Facturas que coinciden con la OC en todos los campos clave." },
   { key: "con_diferencias", label: "Con diferencias", descripcion: "Facturas con campos que no coinciden con la referencia de la OC." },
 ]
@@ -71,7 +71,7 @@ function FacturaEstadoBadge({ estado }: { estado: EstadoFactura | null }) {
     )
   }
   const cfg: Record<EstadoFactura, { label: string; className: string }> = {
-    pendiente: { label: "Sin validar", className: "bg-yellow-100 text-yellow-700" },
+    pendiente: { label: "Pendiente", className: "bg-yellow-100 text-yellow-700" },
     validada: { label: "Validada", className: "bg-green-100 text-green-700" },
     con_diferencias: { label: "Con diferencias", className: "bg-red-100 text-red-700" },
   }

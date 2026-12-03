@@ -35,7 +35,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 
 function FacturaEstadoBadge({ estado }: { estado: EstadoFactura }) {
   const cfg: Record<EstadoFactura, { label: string; className: string }> = {
-    pendiente: { label: "Sin validar", className: "bg-yellow-100 text-yellow-700" },
+    pendiente: { label: "Pendiente", className: "bg-yellow-100 text-yellow-700" },
     validada: { label: "Validada", className: "bg-green-100 text-green-700" },
     con_diferencias: { label: "Con diferencias", className: "bg-red-100 text-red-700" },
   }

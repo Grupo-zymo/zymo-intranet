@@ -20,7 +20,7 @@ export function FinancieraVistaPrevia({ amplio = false }: { amplio?: boolean }) 
   const { data = [], isLoading, isError } = useSolicitudesFinanciero()
   const grupos = [
     { titulo: "Sin factura", icon: <FileX2 className="size-4" aria-hidden="true" />, items: data.filter((s) => !s.factura_estado), vacio: "Todas las OC tienen factura." },
-    { titulo: "Por validar", icon: <FileSearch className="size-4" aria-hidden="true" />, items: data.filter((s) => s.factura_estado === "pendiente"), vacio: "No hay facturas esperando validación." },
+    { titulo: "Pendientes", icon: <FileSearch className="size-4" aria-hidden="true" />, items: data.filter((s) => s.factura_estado === "pendiente"), vacio: "No hay facturas esperando validación." },
     { titulo: "Con diferencias", icon: <TriangleAlert className="size-4" aria-hidden="true" />, items: data.filter((s) => s.factura_estado === "con_diferencias"), vacio: "Sin diferencias abiertas." },
   ]
   return (
