@@ -14,8 +14,8 @@ const enlace = ({ isActive }: { isActive: boolean }) =>
     isActive ? "border-primary text-zinc-950" : "border-transparent text-zinc-600 hover:text-zinc-950",
   )
 
-/** Marco propio de Financiero (como Tareas y SIG): pestaña aparte, sin el menú de la intranet.
- *  En teléfono y APK no hay pestañas nuevas, así que se conserva el marco normal. */
+/** Marco propio de Financiero: pantalla completa sin el menú de la intranet, en la misma pestaña
+ *  (se vuelve con el botón "Intranet"). En teléfono y APK se conserva el marco normal. */
 export function FinancieroShell({ children, mainClassName }: { children: ReactNode; mainClassName?: string }) {
   const esMovil = useIsMobile()
   const user = useAuthStore((s) => s.user)

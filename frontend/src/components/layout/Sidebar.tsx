@@ -265,14 +265,12 @@ export function Sidebar() {
                   />
                 )}
                 {showFinanciero && (
-                  <SidebarMenuItem>
-                    <SidebarMenuButton className={MOVIL_ITEM} asChild tooltip="Financiero" isActive={isActive(["/financiero"])}>
-                      <a href="/financiero/facturas" {...nuevaPestana} aria-label="Financiero (nueva pestaña)">
-                        <BarChart3 className="w-4 h-4" />
-                        <span>Financiero</span>
-                      </a>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
+                  <NavItem
+                    to="/financiero/facturas"
+                    label="Financiero"
+                    icon={<BarChart3 className="w-4 h-4" />}
+                    active={isActive(["/financiero"])}
+                  />
                 )}
                 {showGerencial && (
                   <NavItem
