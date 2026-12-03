@@ -1,7 +1,7 @@
 import { abrirBlobEnNuevaVentana } from "@/lib/archivos"
 import { useState, useMemo, useRef } from "react"
 import { Link } from "react-router-dom"
-import { Search } from "lucide-react"
+import { ChevronDown, Search, SlidersHorizontal } from "lucide-react"
 import { FinancieroShell } from "@/components/financiero/FinancieroShell"
 import { useSolicitudesFinanciero } from "@/hooks/useFinanciero"
 import type { EstadoFactura, SolicitudConFactura } from "@/types/financiero"
@@ -94,6 +94,7 @@ export function FacturasPage() {
   const [filtroArea, setFiltroArea] = useState<string | null>(null)
   const [filtroCompra, setFiltroCompra] = useState("")
   const [busqueda, setBusqueda] = useState("")
+  const [filtrosAbiertos, setFiltrosAbiertos] = useState(false)
   const [campoFecha, setCampoFecha] = useState<CampoFecha>("fecha_solicitud")
   const [desde, setDesde] = useState("")
   const [hasta, setHasta] = useState("")
@@ -178,6 +179,9 @@ export function FacturasPage() {
   const hayFiltrosActivos =
     filtroCompra !== "" || busqueda !== "" || filtroProveedor !== null || filtroPlataforma !== null || filtroArea !== null || desde !== "" || hasta !== ""
 
+  // Cuántos filtros del panel hay puestos: con el panel cerrado es la única pista de que la lista está recortada
+  const filtrosPuestos = [filtroCompra, filtroProveedor, filtroPlataforma, filtroArea, desde || hasta].filter(Boolean).length
+
   function limpiarFiltros() {
     setFiltroCompra("")
     setBusqueda("")
@@ -208,10 +212,11 @@ export function FacturasPage() {
             </p>
           </div>
 
-          {/* Filtros: cada criterio una sola vez */}
-          <div className="mb-5 grid grid-cols-2 items-end gap-3 rounded-xl border border-border bg-card p-4 lg:grid-cols-4 xl:grid-cols-6">
-            <label className={`${CAMPO} col-span-2`}>
-              Buscar
+          {/* Buscador siempre a mano; el resto de filtros, plegado por defecto. Cada criterio una sola vez */}
+          <div className="mb-5 space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="min-w-[220px] flex-1">
+                <span className="sr-only">Buscar</span>
               <span className="relative block">
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
                 <input
@@ -223,75 +228,89 @@ export function FacturasPage() {
                   className={`${CONTROL} pl-9`}
                 />
               </span>
-            </label>
-            <label className={`${CAMPO} col-span-2 sm:col-span-1`}>
-              <span className="font-semibold text-foreground">Estado de la compra</span>
-              <select
-                value={filtroCompra}
-                onChange={(e) => setFiltroCompra(e.target.value)}
-                className={`${CONTROL} ${filtroCompra ? "border-primary font-medium" : ""}`}
+              </label>
+              <Button
+                type="button"
+                variant="outline"
+                aria-expanded={filtrosAbiertos}
+                aria-controls="fin-filtros"
+                onClick={() => setFiltrosAbiertos((v) => !v)}
+                className="h-[38px] gap-2 bg-card"
               >
-                <option value="">Todos los estados</option>
-                {opcionesCompra.map((o) => (
-                  <option key={o.value} value={o.value}>{o.label} ({o.total})</option>
-                ))}
-              </select>
-            </label>
-            <label className={`${CAMPO} col-span-2 sm:col-span-1`}>
-              Proveedor
-              <Combobox
-                options={opcionesProveedor}
-                value={filtroProveedor}
-                onChange={(v) => setFiltroProveedor(v as string | null)}
-                placeholder="Todos los proveedores"
-              />
-            </label>
-            <label className={CAMPO}>
-              Plataforma
-              <Combobox
-                options={opcionesPlataforma}
-                value={filtroPlataforma}
-                onChange={(v) => setFiltroPlataforma(v as string | null)}
-                placeholder="Todas"
-              />
-            </label>
-            <label className={CAMPO}>
-              Área
-              <Combobox
-                options={opcionesArea}
-                value={filtroArea}
-                onChange={(v) => setFiltroArea(v as string | null)}
-                placeholder="Todas"
-              />
-            </label>
-            <label className={CAMPO}>
-              Filtrar fecha de
-              <select value={campoFecha} onChange={(e) => setCampoFecha(e.target.value as CampoFecha)} className={CONTROL}>
-                <option value="fecha_solicitud">Solicitud</option>
-                <option value="fecha_factura">Factura</option>
-              </select>
-            </label>
-            <label className={CAMPO}>
-              Desde
-              <Input type="date" value={desde} max={hasta || undefined} onChange={(e) => setDesde(e.target.value)} className="h-[38px] rounded-lg border-gray-200 bg-white text-sm" />
-            </label>
-            <label className={CAMPO}>
-              Hasta
-              <Input type="date" value={hasta} min={desde || undefined} onChange={(e) => setHasta(e.target.value)} className="h-[38px] rounded-lg border-gray-200 bg-white text-sm" />
-            </label>
-            <div className="flex h-[38px] items-center">
+                <SlidersHorizontal className="size-4" aria-hidden="true" />
+                Filtros
+                {filtrosPuestos > 0 && (
+                  <span className="rounded-full bg-primary px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none text-primary-foreground">
+                    {filtrosPuestos}
+                  </span>
+                )}
+                <ChevronDown className={`size-4 transition-transform ${filtrosAbiertos ? "rotate-180" : ""}`} aria-hidden="true" />
+              </Button>
               {hayFiltrosActivos && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={limpiarFiltros}
-                  className="text-xs font-medium text-primary hover:text-primary/70"
-                >
+                <Button type="button" variant="ghost" size="sm" onClick={limpiarFiltros} className="text-xs font-medium text-primary hover:text-primary/70">
                   Limpiar filtros
                 </Button>
               )}
             </div>
+            {filtrosAbiertos && (
+              <div id="fin-filtros" className="animate-in fade-in slide-in-from-top-1 grid grid-cols-2 items-end gap-3 rounded-xl border border-border bg-card p-4 duration-200 lg:grid-cols-4">
+              <label className={`${CAMPO} col-span-2 sm:col-span-1`}>
+                <span className="font-semibold text-foreground">Estado de la compra</span>
+                <select
+                  value={filtroCompra}
+                  onChange={(e) => setFiltroCompra(e.target.value)}
+                  className={`${CONTROL} ${filtroCompra ? "border-primary font-medium" : ""}`}
+                >
+                  <option value="">Todos los estados</option>
+                  {opcionesCompra.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label} ({o.total})</option>
+                  ))}
+                </select>
+              </label>
+              <label className={`${CAMPO} col-span-2 sm:col-span-1`}>
+                Proveedor
+                <Combobox
+                  options={opcionesProveedor}
+                  value={filtroProveedor}
+                  onChange={(v) => setFiltroProveedor(v as string | null)}
+                  placeholder="Todos los proveedores"
+                />
+              </label>
+              <label className={CAMPO}>
+                Plataforma
+                <Combobox
+                  options={opcionesPlataforma}
+                  value={filtroPlataforma}
+                  onChange={(v) => setFiltroPlataforma(v as string | null)}
+                  placeholder="Todas"
+                />
+              </label>
+              <label className={CAMPO}>
+                Área
+                <Combobox
+                  options={opcionesArea}
+                  value={filtroArea}
+                  onChange={(v) => setFiltroArea(v as string | null)}
+                  placeholder="Todas"
+                />
+              </label>
+              <label className={CAMPO}>
+                Filtrar fecha de
+                <select value={campoFecha} onChange={(e) => setCampoFecha(e.target.value as CampoFecha)} className={CONTROL}>
+                  <option value="fecha_solicitud">Solicitud</option>
+                  <option value="fecha_factura">Factura</option>
+                </select>
+              </label>
+              <label className={CAMPO}>
+                Desde
+                <Input type="date" value={desde} max={hasta || undefined} onChange={(e) => setDesde(e.target.value)} className="h-[38px] rounded-lg border-gray-200 bg-white text-sm" />
+              </label>
+              <label className={CAMPO}>
+                Hasta
+                <Input type="date" value={hasta} min={desde || undefined} onChange={(e) => setHasta(e.target.value)} className="h-[38px] rounded-lg border-gray-200 bg-white text-sm" />
+              </label>
+              </div>
+            )}
           </div>
 
           {/* Tabs: estado de la factura */}

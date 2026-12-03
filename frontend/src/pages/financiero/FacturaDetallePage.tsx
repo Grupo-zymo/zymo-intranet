@@ -1,7 +1,7 @@
 import { ArchivoNoVisible } from "@/components/ArchivoNoVisible"
 import { esNativo } from "@/lib/entorno"
 import { abrirBlobEnNuevaVentana } from "@/lib/archivos"
-import { useState, useRef, useEffect } from "react"
+import { useState, useRef, useEffect, useId } from "react"
 import { useDraft, useAutosaveDraft, useDeleteDraft } from "@/hooks/useDraft"
 import { useNavigate, useParams } from "react-router-dom"
 import { FinancieroShell } from "@/components/financiero/FinancieroShell"
@@ -349,9 +349,335 @@ export function FacturaDetallePage() {
             </Button>
           </div>
 
-          <div className="space-y-6">
+          {/* Bento: arriba el comparativo; debajo bitácora, cuentas y cotizaciones */}
+          <div className="grid gap-4 lg:grid-cols-3">
+            {/* ── Comparativo fijo: Compra · Factura · Previsualizador ───── */}
+            <section className="bg-card rounded-xl border border-border shadow-sm overflow-hidden lg:col-span-3">
+              <div className="px-6 pt-5 pb-3 border-b border-border">
+                <h2 className="text-sm font-bold text-foreground uppercase tracking-wide">Comparativo: compra y factura</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Complete los tres campos y adjunte el archivo. La fecha se pre-rellena con el día de hoy.
+                </p>
+              </div>
+
+              <div className="grid min-h-[600px] lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1fr)_minmax(0,1.4fr)]">
+                  {/* Columna 1: lo de compras */}
+                  <div className="min-w-0 border-b border-border p-5 lg:border-b-0 lg:border-r">
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Compra (OC)</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    openAuthenticatedApiBlob(
+                      `/api/financiero/solicitudes/${solicitudId}/descargar-oc`
+                    )
+                  }
+                  className="flex items-center gap-1.5"
+                >
+                  <svg aria-hidden="true" className="w-3.5 h-3.5" viewBox="0 0 20 20" fill="currentColor">
+                    <path d="M10.75 2.75a.75.75 0 0 0-1.5 0v8.614L6.295 8.235a.75.75 0 1 0-1.09 1.03l4.25 4.5a.75.75 0 0 0 1.09 0l4.25-4.5a.75.75 0 0 0-1.09-1.03l-2.955 3.129V2.75Z" />
+                    <path d="M3.5 12.75a.75.75 0 0 0-1.5 0v2.5A2.75 2.75 0 0 0 4.75 18h10.5A2.75 2.75 0 0 0 18 15.25v-2.5a.75.75 0 0 0-1.5 0v2.5c0 .69-.56 1.25-1.25 1.25H4.75c-.69 0-1.25-.56-1.25-1.25v-2.5Z" />
+                  </svg>
+                  Descargar OC
+                </Button>
+                    </div>
+                    <div className="space-y-2">
+                      <OcRefField label="Proveedor" value={solicitud.proveedor_nombre} />
+                      {solicitud.proveedor_nit && <OcRefField label="NIT proveedor" value={solicitud.proveedor_nit} />}
+                      <OcRefField label="Valor aprobado" value={formatCOP(solicitud.valor_aprobado ?? null)} />
+                      <OcRefField label="Valor sin IVA" value={formatCOP(solicitud.valor_antes_iva ?? null)} />
+                      <OcRefField label="IVA" value={formatCOP(solicitud.valor_iva ?? null)} />
+                      <OcRefField label="Forma de pago" value={solicitud.forma_pago} />
+                      <OcRefField label="OS" value={solicitud.consecutivo_os} />
+                      <OcRefField label="Número OC" value={solicitud.numero_oc} />
+                      <OcRefField label="Empresa (compra)" value={solicitud.empresa_compra_nombre ?? solicitud.plataforma} />
+                      <OcRefField label="Plataforma" value={solicitud.plataforma} />
+                      <OcRefField label="Área" value={solicitud.area_solicitante} />
+                      <OcRefField label="Condición" value={solicitud.condicion} />
+                      <OcRefField label="Aprobado por" value={solicitud.aprobado_por_nombre} />
+                      <OcRefField label="Aval de compra" value={solicitud.aval_compra_solicitud} />
+                      <OcRefField label="Fecha en plataforma" value={solicitud.fecha_en_plataforma ? new Date(solicitud.fecha_en_plataforma).toLocaleDateString("es-CO") : null} />
+                    </div>
+                    {solicitud.items_cotizacion && solicitud.items_cotizacion.length > 0 && (
+                      <div className="mt-4">
+                        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
+                          Ítems cotizados
+                        </p>
+                        <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                          {solicitud.items_cotizacion.map((item, idx) => (
+                            <div
+                              key={idx}
+                              className="rounded-lg bg-muted px-3 py-2 text-xs text-foreground"
+                            >
+                              <span className="font-medium">
+                                {item.descripcion ?? `Ítem ${idx + 1}`}
+                              </span>
+                              {item.cantidad != null && (
+                                <span className="ml-2 text-muted-foreground">× {item.cantidad}</span>
+                              )}
+                              {item.valor_total != null && (
+                                <span className="ml-2 font-mono text-gray-600">
+                                  {formatCOP(item.valor_total)}
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+              <div className="mt-4 rounded-lg border border-border bg-muted/50 px-4 py-3">
+                <p className="text-xs text-muted-foreground">Observaciones de la aprobación</p>
+                <p className="mt-0.5 whitespace-pre-wrap text-sm font-medium text-foreground">
+                  {solicitud?.observaciones_aprobacion?.trim() || "Sin observaciones."}
+                </p>
+              </div>
+                  </div>
+
+                  {/* Columna 2: la factura */}
+                  <div className="flex min-w-0 flex-col border-b border-border lg:border-b-0 lg:border-r">
+                  <div className="p-5 flex-1 flex flex-col">
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
+                      Datos de la factura
+                    </p>
+
+                    {!solicitud.factura_id && crearFacturaBorrador.isPending && (
+                      <div className="py-8 text-center text-sm text-muted-foreground">Preparando registro…</div>
+                    )}
+
+                    {!solicitud.factura_id && crearFacturaBorrador.isError && (
+                      <div className="rounded-lg bg-red-50 border border-red-100 px-4 py-3 text-sm text-red-700">
+                        No se pudo iniciar el registro.{" "}
+                        <button
+                          type="button"
+                          className="underline font-medium"
+                          onClick={() => solicitudId && crearFacturaBorrador.mutate(solicitudId)}
+                        >
+                          Reintentar
+                        </button>
+                      </div>
+                    )}
+
+                    {factura && (
+                      <>
+                        <div className="space-y-3 mb-4">
+                          <FormField
+                            label="Número de factura"
+                            value={form.numero_factura ?? ""}
+                            onChange={(v) => handleChange("numero_factura", v)}
+                          />
+                          <div>
+                            <div className="flex items-center justify-between mb-1">
+                              <label className="block text-xs font-medium text-gray-600">
+                                Valor factura
+                              </label>
+                              {solicitud?.valor_aprobado != null && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleChange("valor_factura", solicitud.valor_aprobado!)}
+                                  className="text-xs text-primary hover:underline"
+                                >
+                                  Usar valor OC ({formatCOP(solicitud.valor_aprobado)})
+                                </button>
+                              )}
+                            </div>
+                            <FormFieldCOP
+                              label=""
+                              value={form.valor_factura}
+                              onChange={(v) => handleChange("valor_factura", v ?? 0)}
+                            />
+                          </div>
+                          <FormFieldDate
+                            label="Fecha factura"
+                            value={form.fecha_factura ?? ""}
+                            onChange={(v) => handleChange("fecha_factura", v)}
+                          />
+                        </div>
+
+                        <div className="rounded-lg border border-dashed border-gray-200 bg-gray-50/60 p-3 mb-4">
+                          <p className="text-xs font-medium text-gray-600 mb-2">Archivo de factura</p>
+                          <div
+                            onDragOver={(e) => { e.preventDefault(); setDragOver(true) }}
+                            onDragLeave={() => setDragOver(false)}
+                            onDrop={(e) => {
+                              e.preventDefault()
+                              setDragOver(false)
+                              const file = e.dataTransfer.files[0]
+                              if (file) handleFileUpload(file)
+                            }}
+                            onClick={() => fileInputRef.current?.click()}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInputRef.current?.click() }
+                            }}
+                            className={`flex flex-col items-center justify-center gap-1.5 rounded-lg border-2 border-dashed px-4 py-5 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
+                              dragOver
+                                ? "border-primary bg-primary/5"
+                                : "border-gray-200 hover:border-primary/40 hover:bg-white"
+                            }`}
+                          >
+                            <p className="text-sm font-medium text-gray-700 text-center">
+                              {subirFactura.isPending
+                                ? "Subiendo…"
+                                : factura.pdf_path
+                                  ? "Clic o arrastre para reemplazar"
+                                  : "Clic o arrastre para adjuntar"}
+                            </p>
+                            <p className="text-xs text-gray-400">PDF, Excel (.xlsx) o Word (.docx)</p>
+                            {subirFactura.isError && (
+                              <p className="text-xs text-red-500">Error al subir. Intente de nuevo.</p>
+                            )}
+                            {factura.extraccion_automatica && (
+                              <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-blue-50 border border-blue-100 px-2.5 py-0.5 text-xs font-medium text-blue-600">
+                                Número y valor prellenados desde archivo
+                              </span>
+                            )}
+                          </div>
+                          <input
+                            ref={fileInputRef}
+                            type="file"
+                            accept=".pdf,.xlsx,.xls,.docx"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0]
+                              if (file) handleFileUpload(file)
+                            }}
+                          />
+                        </div>
+
+                        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={handleEliminar}
+                            disabled={eliminarFactura.isPending}
+                            className="border-red-200 text-red-600 hover:bg-red-50 flex items-center gap-1"
+                          >
+                            <svg aria-hidden="true" className="w-3.5 h-3.5" viewBox="0 0 20 20" fill="currentColor">
+                              <path fillRule="evenodd" d="M8.75 1A2.75 2.75 0 0 0 6 3.75v.443c-.795.077-1.584.176-2.365.298a.75.75 0 1 0 .23 1.482l.149-.022.841 10.518A2.75 2.75 0 0 0 7.596 19h4.807a2.75 2.75 0 0 0 2.742-2.53l.841-10.52.149.023a.75.75 0 0 0 .23-1.482A41.03 41.03 0 0 0 14 4.193V3.75A2.75 2.75 0 0 0 11.25 1h-2.5ZM10 4c.84 0 1.673.025 2.5.075V3.75c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.325C8.327 4.025 9.16 4 10 4ZM8.58 7.72a.75.75 0 0 0-1.5.06l.3 7.5a.75.75 0 1 0 1.5-.06l-.3-7.5Zm4.34.06a.75.75 0 1 0-1.5-.06l-.3 7.5a.75.75 0 1 0 1.5.06l.3-7.5Z" clipRule="evenodd" />
+                            </svg>
+                            {eliminarFactura.isPending ? "Eliminando…" : "Eliminar"}
+                          </Button>
+                          <div className="flex gap-2">
+                            {factura && factura.estado !== "validada" && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => validarFactura.mutate(factura.id)}
+                                // Con cambios sin guardar se valida al guardar; un borrador en blanco no tiene qué validar
+                                disabled={formDirty || validarFactura.isPending || (!factura.numero_factura && factura.valor_factura == null)}
+                              >
+                                {validarFactura.isPending ? "Validando…" : "Validar factura"}
+                              </Button>
+                            )}
+                            <Button
+                              size="sm"
+                              onClick={handleGuardar}
+                              disabled={!formDirty || actualizarFactura.isPending}
+                            >
+                              {actualizarFactura.isPending ? "Guardando…" : "Guardar cambios"}
+                            </Button>
+                          </div>
+                        {validarFactura.isError && (
+                          <p role="alert" className="w-full text-right text-xs text-red-700">No se pudo validar la factura. Intenta de nuevo.</p>
+                        )}
+                        {validarFactura.data?.some((v) => !v.cumple) && (
+                          <ul role="status" className="w-full space-y-0.5 text-right text-xs text-red-700">
+                            {validarFactura.data.filter((v) => !v.cumple).map((v) => <li key={v.id}>{v.observacion}</li>)}
+                          </ul>
+                        )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                  </div>
+
+                {/* ── Columna derecha: Visor PDF ────────────────────────────── */}
+                <div className="flex min-h-[480px] min-w-0 flex-col bg-muted">
+                  <div className="px-4 py-3 border-b border-border flex items-center justify-between flex-shrink-0">
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                      Vista previa de la factura
+                    </p>
+                    {factura?.pdf_path && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() =>
+                          openAuthenticatedApiBlob(`/api/financiero/facturas/${facturaId}/pdf`)
+                        }
+                        className="text-xs text-primary hover:underline flex items-center gap-1 h-auto p-0"
+                      >
+                        <svg aria-hidden="true" className="w-3.5 h-3.5" viewBox="0 0 20 20" fill="currentColor">
+                          <path fillRule="evenodd" d="M4.25 5.5a.75.75 0 0 0-.75.75v8.5c0 .414.336.75.75.75h8.5a.75.75 0 0 0 .75-.75v-4a.75.75 0 0 1 1.5 0v4A2.25 2.25 0 0 1 12.75 17h-8.5A2.25 2.25 0 0 1 2 14.75v-8.5A2.25 2.25 0 0 1 4.25 4h5a.75.75 0 0 1 0 1.5h-5Z" clipRule="evenodd" />
+                          <path fillRule="evenodd" d="M6.194 12.753a.75.75 0 0 0 1.06.053L16.5 4.44v2.81a.75.75 0 0 0 1.5 0v-4.5a.75.75 0 0 0-.75-.75h-4.5a.75.75 0 0 0 0 1.5h2.553l-9.056 8.194a.75.75 0 0 0-.053 1.06Z" clipRule="evenodd" />
+                        </svg>
+                        Abrir en pestaña
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="flex-1 relative">
+                    {!factura?.pdf_path && (
+                      <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-6 text-muted-foreground">
+                        <svg aria-hidden="true" className="w-12 h-12 mb-3 text-border" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M5 4a2 2 0 0 1 2-2h6l5 5v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4Z" />
+                        </svg>
+                        <p className="text-sm">Adjunte un archivo PDF para verlo aquí</p>
+                        <p className="text-xs mt-1">También admite Excel y Word (sin vista previa inline)</p>
+                      </div>
+                    )}
+
+                    {factura?.pdf_path && !factura.pdf_path.toLowerCase().endsWith(".pdf") && (
+                      <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-6 text-muted-foreground">
+                        <p className="text-sm">Vista previa solo disponible para PDF.</p>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() =>
+                            openAuthenticatedApiBlob(`/api/financiero/facturas/${facturaId}/pdf`)
+                          }
+                          className="mt-3 text-sm text-primary hover:underline font-medium"
+                        >
+                          Descargar archivo adjunto
+                        </Button>
+                      </div>
+                    )}
+
+                    {factura?.pdf_path?.toLowerCase().endsWith(".pdf") && pdfLoading && (
+                      <div className="absolute inset-0 flex items-center justify-center text-muted-foreground text-sm">
+                        Cargando PDF…
+                      </div>
+                    )}
+
+                    {esNativo && factura?.pdf_path?.toLowerCase().endsWith(".pdf") && (
+                      <ArchivoNoVisible
+                        nombre={factura.pdf_path.split(/[\/]/).pop() ?? "factura.pdf"}
+                        detalle="Documento PDF"
+                        onDescargar={() => void openAuthenticatedApiBlob(`/api/financiero/facturas/${facturaId}/pdf`)}
+                      />
+                    )}
+
+                    {pdfBlobUrl && (
+                      <iframe
+                        src={pdfBlobUrl}
+                        title="Vista previa factura"
+                        className="absolute inset-0 w-full h-full border-0"
+                      />
+                    )}
+                  </div>
+                </div>
+              </div>
+            </section>
+
             {/* Bitácora financiera (todo el ciclo; proforma/anticipo) */}
-            <section className="bg-card rounded-xl border border-amber-100 shadow-sm p-6">
+            <section className={`${factura ? "" : "lg:col-span-3"} bg-card rounded-xl border border-amber-100 shadow-sm p-6`}>
               <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-3">
                 <div>
                   <h2 className="text-sm font-bold text-foreground uppercase tracking-wide">
@@ -380,6 +706,7 @@ export function FacturaDetallePage() {
                 </div>
               </div>
               <textarea
+                aria-label="Bitácora u observaciones del proceso"
                 rows={4}
                 value={bitacora}
                 onChange={(e) => {
@@ -406,8 +733,73 @@ export function FacturaDetallePage() {
               </div>
             </section>
 
+            {/* ── Sección D: Cuentas Contables ──────────────────────────── */}
+            {factura && (
+              <section className="lg:col-span-2 bg-card rounded-xl border border-border shadow-sm p-6">
+                <h2 className="text-sm font-bold text-foreground uppercase tracking-wide mb-4">
+                  Cuentas Contables
+                </h2>
+
+                {/* Asignar cuenta */}
+                <div className="flex gap-2 mb-4">
+                  <Combobox
+                    className="flex-1"
+                    options={cuentasOpciones}
+                    value={cuentaSeleccionada}
+                    onChange={(v) => setCuentaSeleccionada(v as number | null)}
+                    placeholder="Buscar cuenta por número o nombre…"
+                  />
+                  <Button
+                    onClick={() => {
+                      if (!cuentaSeleccionada || !facturaId) return
+                      asignarCuenta.mutate(
+                        { facturaId, cuentaId: cuentaSeleccionada },
+                        { onSuccess: () => setCuentaSeleccionada(null) }
+                      )
+                    }}
+                    disabled={!cuentaSeleccionada || asignarCuenta.isPending}
+                    className="shrink-0"
+                  >
+                    Agregar
+                  </Button>
+                </div>
+
+                {/* Lista de cuentas asignadas */}
+                {cuentasAsignadas.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No hay cuentas contables asignadas a esta factura.</p>
+                ) : (
+                  <ul className="divide-y divide-border">
+                    {cuentasAsignadas.map((a) => (
+                      <li key={a.id} className="flex items-center justify-between py-2.5 text-sm">
+                        <div className="flex items-center gap-3">
+                          <span className="font-mono text-xs text-muted-foreground w-14">{a.numero_cuenta}</span>
+                          <div>
+                            <p className="text-foreground font-medium">{a.nombre_cuenta}</p>
+                            {a.tipo_gasto_nombre && (
+                              <p className="text-xs text-muted-foreground">{a.tipo_gasto_nombre}</p>
+                            )}
+                          </div>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            if (!facturaId) return
+                            quitarCuenta.mutate({ facturaId, asignacionId: a.id })
+                          }}
+                          className="text-xs text-red-500 hover:text-red-700 ml-4"
+                        >
+                          Quitar
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
+
             {/* Cotizaciones cargadas (solo lectura + adjuntos) */}
-            <section className="bg-card rounded-xl border border-border shadow-sm p-6">
+            <section className="min-w-0 lg:col-span-3 bg-card rounded-xl border border-border shadow-sm p-6">
               <h2 className="text-sm font-bold text-foreground uppercase tracking-wide mb-1">
                 Cotizaciones del proceso
               </h2>
@@ -490,424 +882,6 @@ export function FacturaDetallePage() {
                 </div>
               )}
             </section>
-
-            {/* ── Sección A: Info de la OC ───────────────────────────────── */}
-            <section className="bg-card rounded-xl border border-border shadow-sm p-6">
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h2 className="text-sm font-bold text-foreground uppercase tracking-wide">
-                    Información de la OC
-                  </h2>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Datos de la orden emitida y de la cotización aprobada asociada (referencia para conciliar con la factura).
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    openAuthenticatedApiBlob(
-                      `/api/financiero/solicitudes/${solicitudId}/descargar-oc`
-                    )
-                  }
-                  className="flex items-center gap-1.5"
-                >
-                  <svg className="w-3.5 h-3.5" viewBox="0 0 20 20" fill="currentColor">
-                    <path d="M10.75 2.75a.75.75 0 0 0-1.5 0v8.614L6.295 8.235a.75.75 0 1 0-1.09 1.03l4.25 4.5a.75.75 0 0 0 1.09 0l4.25-4.5a.75.75 0 0 0-1.09-1.03l-2.955 3.129V2.75Z" />
-                    <path d="M3.5 12.75a.75.75 0 0 0-1.5 0v2.5A2.75 2.75 0 0 0 4.75 18h10.5A2.75 2.75 0 0 0 18 15.25v-2.5a.75.75 0 0 0-1.5 0v2.5c0 .69-.56 1.25-1.25 1.25H4.75c-.69 0-1.25-.56-1.25-1.25v-2.5Z" />
-                  </svg>
-                  Descargar OC
-                </Button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 text-sm">
-                <InfoField label="OS" value={solicitud?.consecutivo_os} mono />
-                <InfoField label="Número OC" value={solicitud?.numero_oc} mono />
-                <InfoField label="Empresa (compra)" value={solicitud?.empresa_compra_nombre ?? solicitud?.plataforma} />
-                <InfoField label="Proveedor (OC)" value={solicitud?.proveedor_nombre} />
-                <InfoField label="Aprobado por" value={solicitud?.aprobado_por_nombre} />
-                <InfoField label="Área" value={solicitud?.area_solicitante} />
-                <InfoField label="Condición" value={solicitud?.condicion} />
-                <InfoField label="Plataforma (código)" value={solicitud?.plataforma} />
-                <InfoField label="Forma de pago (cotización)" value={solicitud?.forma_pago} />
-                <InfoField label="Valor aprobado" value={formatCOP(solicitud?.valor_aprobado ?? null)} />
-                <InfoField label="Valor sin IVA" value={formatCOP(solicitud?.valor_antes_iva ?? null)} />
-                <InfoField label="IVA" value={formatCOP(solicitud?.valor_iva ?? null)} />
-              </div>
-
-              <div className="mt-4 rounded-lg border border-border bg-muted/50 px-4 py-3">
-                <p className="text-xs text-muted-foreground">Observaciones de la aprobación</p>
-                <p className="mt-0.5 whitespace-pre-wrap text-sm font-medium text-foreground">
-                  {solicitud?.observaciones_aprobacion?.trim() || "Sin observaciones."}
-                </p>
-              </div>
-            </section>
-
-            {/* ── Nueva sección comparativa: OC + Formulario | Visor PDF ─── */}
-            <section className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
-              <div className="px-6 pt-5 pb-3 border-b border-border">
-                <h2 className="text-sm font-bold text-foreground uppercase tracking-wide">
-                  Factura del proveedor
-                </h2>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Complete los tres campos y adjunte el archivo. La fecha se pre-rellena con el día de hoy.
-                </p>
-              </div>
-
-              <div className="flex min-h-[600px]">
-                {/* ── Columna izquierda ───────────────────────────────────── */}
-                <div className="w-1/2 border-r border-border flex flex-col">
-
-                  {/* Cuadrante 1: Referencia de la OC */}
-                  <div className="p-5 border-b border-border flex-shrink-0">
-                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
-                      Referencia OC
-                    </p>
-                    <div className="space-y-2">
-                      <OcRefField label="Aval de compra" value={solicitud.aval_compra_solicitud} />
-                      <OcRefField label="Valor aprobado" value={formatCOP(solicitud.valor_aprobado ?? null)} />
-                      <OcRefField
-                        label="Fecha en plataforma"
-                        value={
-                          solicitud.fecha_en_plataforma
-                            ? new Date(solicitud.fecha_en_plataforma).toLocaleDateString("es-CO")
-                            : null
-                        }
-                      />
-                      <OcRefField label="Proveedor" value={solicitud.proveedor_nombre} />
-                      {solicitud.proveedor_nit && (
-                        <OcRefField label="NIT proveedor" value={solicitud.proveedor_nit} />
-                      )}
-                    </div>
-
-                    {solicitud.items_cotizacion && solicitud.items_cotizacion.length > 0 && (
-                      <div className="mt-4">
-                        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
-                          Ítems cotizados
-                        </p>
-                        <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                          {solicitud.items_cotizacion.map((item, idx) => (
-                            <div
-                              key={idx}
-                              className="rounded-lg bg-muted px-3 py-2 text-xs text-foreground"
-                            >
-                              <span className="font-medium">
-                                {item.descripcion ?? `Ítem ${idx + 1}`}
-                              </span>
-                              {item.cantidad != null && (
-                                <span className="ml-2 text-muted-foreground">× {item.cantidad}</span>
-                              )}
-                              {item.valor_total != null && (
-                                <span className="ml-2 font-mono text-gray-600">
-                                  {formatCOP(item.valor_total)}
-                                </span>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Cuadrante 2: Formulario de facturación */}
-                  <div className="p-5 flex-1 flex flex-col">
-                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
-                      Datos de la factura
-                    </p>
-
-                    {!solicitud.factura_id && crearFacturaBorrador.isPending && (
-                      <div className="py-8 text-center text-sm text-muted-foreground">Preparando registro…</div>
-                    )}
-
-                    {!solicitud.factura_id && crearFacturaBorrador.isError && (
-                      <div className="rounded-lg bg-red-50 border border-red-100 px-4 py-3 text-sm text-red-700">
-                        No se pudo iniciar el registro.{" "}
-                        <button
-                          type="button"
-                          className="underline font-medium"
-                          onClick={() => solicitudId && crearFacturaBorrador.mutate(solicitudId)}
-                        >
-                          Reintentar
-                        </button>
-                      </div>
-                    )}
-
-                    {factura && (
-                      <>
-                        <div className="space-y-3 mb-4">
-                          <FormField
-                            label="Número de factura"
-                            value={form.numero_factura ?? ""}
-                            onChange={(v) => handleChange("numero_factura", v)}
-                          />
-                          <div>
-                            <div className="flex items-center justify-between mb-1">
-                              <label className="block text-xs font-medium text-gray-600">
-                                Valor factura
-                              </label>
-                              {solicitud?.valor_aprobado != null && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleChange("valor_factura", solicitud.valor_aprobado!)}
-                                  className="text-xs text-primary hover:underline"
-                                >
-                                  Usar valor OC ({formatCOP(solicitud.valor_aprobado)})
-                                </button>
-                              )}
-                            </div>
-                            <FormFieldCOP
-                              label=""
-                              value={form.valor_factura}
-                              onChange={(v) => handleChange("valor_factura", v ?? 0)}
-                            />
-                          </div>
-                          <FormFieldDate
-                            label="Fecha factura"
-                            value={form.fecha_factura ?? ""}
-                            onChange={(v) => handleChange("fecha_factura", v)}
-                          />
-                        </div>
-
-                        <div className="rounded-lg border border-dashed border-gray-200 bg-gray-50/60 p-3 mb-4">
-                          <p className="text-xs font-medium text-gray-600 mb-2">Archivo de factura</p>
-                          <div
-                            onDragOver={(e) => { e.preventDefault(); setDragOver(true) }}
-                            onDragLeave={() => setDragOver(false)}
-                            onDrop={(e) => {
-                              e.preventDefault()
-                              setDragOver(false)
-                              const file = e.dataTransfer.files[0]
-                              if (file) handleFileUpload(file)
-                            }}
-                            onClick={() => fileInputRef.current?.click()}
-                            className={`flex flex-col items-center justify-center gap-1.5 rounded-lg border-2 border-dashed px-4 py-5 cursor-pointer transition-colors ${
-                              dragOver
-                                ? "border-primary bg-primary/5"
-                                : "border-gray-200 hover:border-primary/40 hover:bg-white"
-                            }`}
-                          >
-                            <p className="text-sm font-medium text-gray-700 text-center">
-                              {subirFactura.isPending
-                                ? "Subiendo…"
-                                : factura.pdf_path
-                                  ? "Clic o arrastre para reemplazar"
-                                  : "Clic o arrastre para adjuntar"}
-                            </p>
-                            <p className="text-xs text-gray-400">PDF, Excel (.xlsx) o Word (.docx)</p>
-                            {subirFactura.isError && (
-                              <p className="text-xs text-red-500">Error al subir. Intente de nuevo.</p>
-                            )}
-                            {factura.extraccion_automatica && (
-                              <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-blue-50 border border-blue-100 px-2.5 py-0.5 text-xs font-medium text-blue-600">
-                                Número y valor prellenados desde archivo
-                              </span>
-                            )}
-                          </div>
-                          <input
-                            ref={fileInputRef}
-                            type="file"
-                            accept=".pdf,.xlsx,.xls,.docx"
-                            className="hidden"
-                            onChange={(e) => {
-                              const file = e.target.files?.[0]
-                              if (file) handleFileUpload(file)
-                            }}
-                          />
-                        </div>
-
-                        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-2">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={handleEliminar}
-                            disabled={eliminarFactura.isPending}
-                            className="border-red-200 text-red-600 hover:bg-red-50 flex items-center gap-1"
-                          >
-                            <svg className="w-3.5 h-3.5" viewBox="0 0 20 20" fill="currentColor">
-                              <path fillRule="evenodd" d="M8.75 1A2.75 2.75 0 0 0 6 3.75v.443c-.795.077-1.584.176-2.365.298a.75.75 0 1 0 .23 1.482l.149-.022.841 10.518A2.75 2.75 0 0 0 7.596 19h4.807a2.75 2.75 0 0 0 2.742-2.53l.841-10.52.149.023a.75.75 0 0 0 .23-1.482A41.03 41.03 0 0 0 14 4.193V3.75A2.75 2.75 0 0 0 11.25 1h-2.5ZM10 4c.84 0 1.673.025 2.5.075V3.75c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.325C8.327 4.025 9.16 4 10 4ZM8.58 7.72a.75.75 0 0 0-1.5.06l.3 7.5a.75.75 0 1 0 1.5-.06l-.3-7.5Zm4.34.06a.75.75 0 1 0-1.5-.06l-.3 7.5a.75.75 0 1 0 1.5.06l.3-7.5Z" clipRule="evenodd" />
-                            </svg>
-                            {eliminarFactura.isPending ? "Eliminando…" : "Eliminar"}
-                          </Button>
-                          <div className="flex gap-2">
-                            {factura && factura.estado !== "validada" && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                onClick={() => validarFactura.mutate(factura.id)}
-                                // Con cambios sin guardar se valida al guardar; un borrador en blanco no tiene qué validar
-                                disabled={formDirty || validarFactura.isPending || (!factura.numero_factura && factura.valor_factura == null)}
-                              >
-                                {validarFactura.isPending ? "Validando…" : "Validar factura"}
-                              </Button>
-                            )}
-                            <Button
-                              size="sm"
-                              onClick={handleGuardar}
-                              disabled={!formDirty || actualizarFactura.isPending}
-                            >
-                              {actualizarFactura.isPending ? "Guardando…" : "Guardar cambios"}
-                            </Button>
-                          </div>
-                        {validarFactura.isError && (
-                          <p role="alert" className="w-full text-right text-xs text-red-700">No se pudo validar la factura. Intenta de nuevo.</p>
-                        )}
-                        {validarFactura.data?.some((v) => !v.cumple) && (
-                          <ul role="status" className="w-full space-y-0.5 text-right text-xs text-red-700">
-                            {validarFactura.data.filter((v) => !v.cumple).map((v) => <li key={v.id}>{v.observacion}</li>)}
-                          </ul>
-                        )}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                {/* ── Columna derecha: Visor PDF ────────────────────────────── */}
-                <div className="w-1/2 flex flex-col bg-muted">
-                  <div className="px-4 py-3 border-b border-border flex items-center justify-between flex-shrink-0">
-                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-                      Vista previa de la factura
-                    </p>
-                    {factura?.pdf_path && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() =>
-                          openAuthenticatedApiBlob(`/api/financiero/facturas/${facturaId}/pdf`)
-                        }
-                        className="text-xs text-primary hover:underline flex items-center gap-1 h-auto p-0"
-                      >
-                        <svg className="w-3.5 h-3.5" viewBox="0 0 20 20" fill="currentColor">
-                          <path fillRule="evenodd" d="M4.25 5.5a.75.75 0 0 0-.75.75v8.5c0 .414.336.75.75.75h8.5a.75.75 0 0 0 .75-.75v-4a.75.75 0 0 1 1.5 0v4A2.25 2.25 0 0 1 12.75 17h-8.5A2.25 2.25 0 0 1 2 14.75v-8.5A2.25 2.25 0 0 1 4.25 4h5a.75.75 0 0 1 0 1.5h-5Z" clipRule="evenodd" />
-                          <path fillRule="evenodd" d="M6.194 12.753a.75.75 0 0 0 1.06.053L16.5 4.44v2.81a.75.75 0 0 0 1.5 0v-4.5a.75.75 0 0 0-.75-.75h-4.5a.75.75 0 0 0 0 1.5h2.553l-9.056 8.194a.75.75 0 0 0-.053 1.06Z" clipRule="evenodd" />
-                        </svg>
-                        Abrir en pestaña
-                      </Button>
-                    )}
-                  </div>
-
-                  <div className="flex-1 relative">
-                    {!factura?.pdf_path && (
-                      <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-6 text-muted-foreground">
-                        <svg className="w-12 h-12 mb-3 text-border" viewBox="0 0 24 24" fill="currentColor">
-                          <path d="M5 4a2 2 0 0 1 2-2h6l5 5v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4Z" />
-                        </svg>
-                        <p className="text-sm">Adjunte un archivo PDF para verlo aquí</p>
-                        <p className="text-xs mt-1">También admite Excel y Word (sin vista previa inline)</p>
-                      </div>
-                    )}
-
-                    {factura?.pdf_path && !factura.pdf_path.toLowerCase().endsWith(".pdf") && (
-                      <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-6 text-muted-foreground">
-                        <p className="text-sm">Vista previa solo disponible para PDF.</p>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() =>
-                            openAuthenticatedApiBlob(`/api/financiero/facturas/${facturaId}/pdf`)
-                          }
-                          className="mt-3 text-sm text-primary hover:underline font-medium"
-                        >
-                          Descargar archivo adjunto
-                        </Button>
-                      </div>
-                    )}
-
-                    {factura?.pdf_path?.toLowerCase().endsWith(".pdf") && pdfLoading && (
-                      <div className="absolute inset-0 flex items-center justify-center text-muted-foreground text-sm">
-                        Cargando PDF…
-                      </div>
-                    )}
-
-                    {esNativo && factura?.pdf_path?.toLowerCase().endsWith(".pdf") && (
-                      <ArchivoNoVisible
-                        nombre={factura.pdf_path.split(/[\/]/).pop() ?? "factura.pdf"}
-                        detalle="Documento PDF"
-                        onDescargar={() => void openAuthenticatedApiBlob(`/api/financiero/facturas/${facturaId}/pdf`)}
-                      />
-                    )}
-
-                    {pdfBlobUrl && (
-                      <iframe
-                        src={pdfBlobUrl}
-                        title="Vista previa factura"
-                        className="absolute inset-0 w-full h-full border-0"
-                      />
-                    )}
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            {/* ── Sección D: Cuentas Contables ──────────────────────────── */}
-            {factura && (
-              <section className="bg-card rounded-xl border border-border shadow-sm p-6">
-                <h2 className="text-sm font-bold text-foreground uppercase tracking-wide mb-4">
-                  Cuentas Contables
-                </h2>
-
-                {/* Asignar cuenta */}
-                <div className="flex gap-2 mb-4">
-                  <Combobox
-                    className="flex-1"
-                    options={cuentasOpciones}
-                    value={cuentaSeleccionada}
-                    onChange={(v) => setCuentaSeleccionada(v as number | null)}
-                    placeholder="Buscar cuenta por número o nombre..."
-                  />
-                  <Button
-                    onClick={() => {
-                      if (!cuentaSeleccionada || !facturaId) return
-                      asignarCuenta.mutate(
-                        { facturaId, cuentaId: cuentaSeleccionada },
-                        { onSuccess: () => setCuentaSeleccionada(null) }
-                      )
-                    }}
-                    disabled={!cuentaSeleccionada || asignarCuenta.isPending}
-                    className="shrink-0"
-                  >
-                    Agregar
-                  </Button>
-                </div>
-
-                {/* Lista de cuentas asignadas */}
-                {cuentasAsignadas.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No hay cuentas contables asignadas a esta factura.</p>
-                ) : (
-                  <ul className="divide-y divide-border">
-                    {cuentasAsignadas.map((a) => (
-                      <li key={a.id} className="flex items-center justify-between py-2.5 text-sm">
-                        <div className="flex items-center gap-3">
-                          <span className="font-mono text-xs text-muted-foreground w-14">{a.numero_cuenta}</span>
-                          <div>
-                            <p className="text-foreground font-medium">{a.nombre_cuenta}</p>
-                            {a.tipo_gasto_nombre && (
-                              <p className="text-xs text-muted-foreground">{a.tipo_gasto_nombre}</p>
-                            )}
-                          </div>
-                        </div>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => {
-                            if (!facturaId) return
-                            quitarCuenta.mutate({ facturaId, asignacionId: a.id })
-                          }}
-                          className="text-xs text-red-500 hover:text-red-700 ml-4"
-                        >
-                          Quitar
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-            )}
           </div>
         </FinancieroShell>
     </>
@@ -915,25 +889,6 @@ export function FacturaDetallePage() {
 }
 
 // ── Sub-componentes ───────────────────────────────────────────────────────────
-
-function InfoField({
-  label,
-  value,
-  mono = false,
-}: {
-  label: string
-  value: string | null | undefined
-  mono?: boolean
-}) {
-  return (
-    <div>
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={`text-sm font-medium text-foreground ${mono ? "font-mono" : ""}`}>
-        {value ?? "—"}
-      </p>
-    </div>
-  )
-}
 
 function FormField({
   label,
@@ -944,10 +899,12 @@ function FormField({
   value: string
   onChange: (v: string) => void
 }) {
+  const id = useId()
   return (
     <div>
-      <Label className="block text-xs font-medium mb-1">{label}</Label>
+      <Label htmlFor={id} className="block text-xs font-medium mb-1">{label}</Label>
       <Input
+        id={id}
         type="text"
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -965,10 +922,12 @@ function FormFieldDate({
   value: string
   onChange: (v: string) => void
 }) {
+  const id = useId()
   return (
     <div>
-      <Label className="block text-xs font-medium mb-1">{label}</Label>
+      <Label htmlFor={id} className="block text-xs font-medium mb-1">{label}</Label>
       <Input
+        id={id}
         type="date"
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -986,8 +945,8 @@ function OcRefField({
 }) {
   return (
     <div className="flex items-start gap-2 text-sm">
-      <span className="text-xs text-muted-foreground w-32 shrink-0 pt-0.5">{label}</span>
-      <span className="text-foreground font-medium">{value ?? "—"}</span>
+      <span className="text-xs text-muted-foreground w-28 shrink-0 pt-0.5">{label}</span>
+      <span className="min-w-0 break-words text-foreground font-medium">{value ?? "—"}</span>
     </div>
   )
 }
