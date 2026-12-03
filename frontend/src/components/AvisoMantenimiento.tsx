@@ -1,15 +1,23 @@
-import { useEffect, useState } from "react"
-import { Wrench, X } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { Wrench } from "lucide-react"
 import { useAuthStore } from "@/store/authStore"
 
 // ponytail: aviso puntual con fechas fijas; se borra este archivo cuando pase el mantenimiento.
 const INICIO = Date.parse("2026-12-03T20:00:00-05:00")
 const VENCE = Date.parse("2026-12-04T06:00:00-05:00")
 
+const leido = (clave: string) => {
+  try {
+    return localStorage.getItem(clave) === "1"
+  } catch {
+    return false
+  }
+}
+
 export function AvisoMantenimiento() {
   const user = useAuthStore((s) => s.user)
   const [ahora, setAhora] = useState(() => Date.now())
-  const [cerradoEn, setCerradoEn] = useState<"antes" | "durante" | null>(null)
+  const [cerrada, setCerrada] = useState("")
 
   useEffect(() => {
     const id = window.setInterval(() => setAhora(Date.now()), 30_000)
@@ -17,35 +25,70 @@ export function AvisoMantenimiento() {
   }, [])
 
   const fase = ahora < INICIO ? "antes" : "durante"
-  if (!user || ahora >= VENCE || cerradoEn === fase) return null
+  // Una confirmación por persona y por fase: al empezar el mantenimiento vuelve a salir.
+  const clave = `aviso-mnt-2026-12-03:${user?.id}:${fase}`
+  if (!user || ahora >= VENCE || cerrada === clave || leido(clave)) return null
+
+  const cerrar = () => {
+    try {
+      localStorage.setItem(clave, "1")
+    } catch {
+      // sin almacenamiento: solo se cierra en esta pantalla
+    }
+    setCerrada(clave)
+  }
+
+  return <Cuadro key={clave} nombre={user.full_name ?? user.email} antes={fase === "antes"} alCerrar={cerrar} />
+}
+
+function Cuadro({ nombre, antes, alCerrar }: { nombre: string; antes: boolean; alCerrar: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const [entiendo, setEntiendo] = useState(false)
+
+  useEffect(() => {
+    if (ref.current && !ref.current.open) ref.current.showModal()
+  }, [])
 
   return (
-    <div
-      role="alert"
-      className="fixed inset-x-3 top-[calc(env(safe-area-inset-top)+0.75rem)] z-[1900] mx-auto flex max-w-xl items-start gap-3 rounded-2xl bg-[#18181B] p-4 text-white shadow-[0_12px_32px_rgba(0,0,0,0.35)] animate-in fade-in slide-in-from-top-4 duration-300 motion-reduce:animate-none"
+    <dialog
+      ref={ref}
+      onCancel={(e) => e.preventDefault()}
+      onKeyDown={(e) => e.key === "Escape" && e.preventDefault()}
+      aria-labelledby="aviso-mnt-titulo"
+      aria-describedby="aviso-mnt-texto"
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-3xl border-0 bg-white p-0 text-[#18181B] shadow-[0_24px_64px_rgba(0,0,0,0.35)] backdrop:bg-black/60 animate-in fade-in zoom-in-95 duration-300 motion-reduce:animate-none"
     >
-      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#C3182A]">
-        <Wrench className="size-5" aria-hidden="true" />
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="m-0 text-[15px] font-bold leading-snug">
-          {fase === "antes"
-            ? "Mantenimiento programado hoy a las 8:00 p. m. (Colombia)"
-            : "Mantenimiento en curso desde las 8:00 p. m. (Colombia)"}
-        </p>
-        <p className="m-0 mt-1 text-sm leading-snug text-zinc-200">
-          {user.full_name ?? user.email}, se hacen cambios fuera del horario laboral.{" "}
-          {fase === "antes" ? "A esa hora no podrás realizar cambios." : "En este momento no realices cambios."}
-        </p>
+      <div className="bg-[#18181B] px-6 py-7 text-white sm:px-10">
+        <span className="mx-auto grid size-16 place-items-center rounded-2xl bg-[#C3182A]">
+          <Wrench className="size-8" aria-hidden="true" />
+        </span>
+        <h2 id="aviso-mnt-titulo" className="m-0 mt-5 text-balance text-center text-2xl font-bold leading-tight sm:text-3xl">
+          {antes ? "Mantenimiento programado hoy a las 8:00 p. m. (Colombia)" : "Mantenimiento en curso desde las 8:00 p. m. (Colombia)"}
+        </h2>
       </div>
-      <button
-        type="button"
-        onClick={() => setCerradoEn(fase)}
-        aria-label="Cerrar aviso"
-        className="-mr-1 -mt-1 grid size-11 shrink-0 place-items-center rounded-xl text-zinc-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
-      >
-        <X className="size-5" aria-hidden="true" />
-      </button>
-    </div>
+      <div className="px-6 pb-6 sm:px-10 sm:pb-9">
+        <p id="aviso-mnt-texto" className="m-0 mt-6 text-center text-lg leading-relaxed sm:text-xl">
+          <strong>{nombre}</strong>, se hacen cambios fuera del horario laboral.{" "}
+          {antes ? "A esa hora no podrás realizar cambios." : "En este momento no realices cambios."}
+        </p>
+        <label className="mt-7 flex min-h-14 cursor-pointer items-center gap-4 rounded-2xl border-2 border-zinc-300 px-5 py-3 text-lg font-semibold transition-colors has-[:checked]:border-[#18181B] has-[:checked]:bg-zinc-100">
+          <input
+            type="checkbox"
+            checked={entiendo}
+            onChange={(e) => setEntiendo(e.target.checked)}
+            className="size-6 shrink-0 cursor-pointer accent-[#C3182A]"
+          />
+          He leído y entiendo
+        </label>
+        <button
+          type="button"
+          disabled={!entiendo}
+          onClick={alCerrar}
+          className="mt-4 min-h-14 w-full rounded-2xl bg-[#18181B] px-5 text-lg font-semibold text-white transition-[transform,background-color] active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-600"
+        >
+          Cerrar anuncio
+        </button>
+      </div>
+    </dialog>
   )
 }
