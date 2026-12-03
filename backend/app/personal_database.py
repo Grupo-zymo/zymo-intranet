@@ -6,47 +6,39 @@ Tablas: ptc_area, ptc_cargo, ptc_cargo_sede, ptc_persona,
 
 Las empresas/compañías ya NO están en este módulo. Se leen de la tabla
 Sede del backend principal. ptc_persona.sede_id referencia Sede.id sin FK
-(cross-DB, SQLite → PostgreSQL).
+(cross-esquema).
 """
 import unicodedata
 from datetime import date, datetime
 from typing import Optional
 
-from sqlalchemy import event
-from sqlmodel import Field, SQLModel, Session, create_engine
+from sqlalchemy import text
+from sqlmodel import Field, SQLModel, Session
 
-from app.config import settings
-from app.sqlite_paths import ensure_sqlite_parent_dir
+from app.database import crear_engine_esquema, crear_tablas
 
 _personal_engine = None
 
 
 def sin_acentos(texto: str | None) -> str:
-    """Minúsculas y sin tildes ni Ñ ("NIÑO" → "nino"). El LIKE de SQLite solo ignora mayúsculas en ASCII:
-    "NIÑO" y "niño" no coincidían, así que quien tenía Ñ o tilde no aparecía en las búsquedas por nombre."""
+    """Minúsculas y sin tildes ni Ñ ("NIÑO" → "nino"). ILIKE no ignora tildes: quien tenía Ñ o tilde no aparecía en las
+    búsquedas por nombre. La misma regla existe como función SQL del esquema `personal` (SQL_SIN_ACENTOS)."""
     sin_marcas = "".join(c for c in unicodedata.normalize("NFD", texto or "") if not unicodedata.combining(c))
     return sin_marcas.casefold()
 
 
-def registrar_sin_acentos(engine) -> None:
-    """Deja disponible sin_acentos() dentro de las consultas SQL de esta base (SQLite)."""
-
-    @event.listens_for(engine, "connect")
-    def _al_conectar(conexion, _registro):
-        conexion.create_function("sin_acentos", 1, sin_acentos, deterministic=True)
+SQL_SIN_ACENTOS = r"""
+CREATE OR REPLACE FUNCTION sin_acentos(texto text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+  SELECT replace(lower(regexp_replace(normalize(coalesce(texto, ''), NFD),
+    '[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]', '', 'g')), 'ß', 'ss')
+$$
+"""
 
 
 def get_personal_engine():
     global _personal_engine
     if _personal_engine is None:
-        url = settings.personal_database_url
-        connect_args = {}
-        if "sqlite" in url.lower():
-            ensure_sqlite_parent_dir(url)
-            connect_args = {"check_same_thread": False}
-        _personal_engine = create_engine(url, connect_args=connect_args)
-        if "sqlite" in url.lower():
-            registrar_sin_acentos(_personal_engine)
+        _personal_engine = crear_engine_esquema("personal")
     return _personal_engine
 
 
@@ -433,117 +425,9 @@ _PERSONAL_TABLES = {
 
 
 def create_personal_tables() -> None:
-    from app.personal_database import (  # noqa: F401
-        PtcArea, PtcCargo, PtcCargoSede, PtcPersona,
-        PtcCapacitacion, PtcEvaluacion, PtcSancion, PtcNovedad,
-        PtcEvaluacionDesempeno,
-        PtcEvento, PtcEventoPersona,
-        PtcCapDia, PtcCapBloque, PtcCapBloquePersona,
-        PtcPaquete, PtcPaqueteItem, PtcSmtpConfig, PtcWaConfig,
-        PtcCliente, PtcClienteAsignacion, PtcClienteAnalista, PtcTicketRol,
-    )
-    tables = [
-        SQLModel.metadata.tables[t]
-        for t in _PERSONAL_TABLES
-        if t in SQLModel.metadata.tables
-    ]
-    SQLModel.metadata.create_all(get_personal_engine(), tables=tables)
-    _migrate_personal()
-
-
-def _migrate_personal() -> None:
-    from sqlalchemy import text
-    with get_personal_engine().connect() as conn:
-        for sql in [
-            "ALTER TABLE ptc_cargo ADD COLUMN manual_url TEXT DEFAULT ''",
-            "ALTER TABLE ptc_cargo ADD COLUMN manual_filename TEXT DEFAULT ''",
-            "ALTER TABLE ptc_cargo ADD COLUMN manual_text TEXT DEFAULT ''",
-            "ALTER TABLE ptc_cargo ADD COLUMN parent_id INTEGER DEFAULT NULL",
-            "ALTER TABLE ptc_cargo ADD COLUMN en_organigrama INTEGER DEFAULT 0",
-            # empresa_id en ptc_cargo era campo deprecado — eliminar
-            "ALTER TABLE ptc_cargo DROP COLUMN empresa_id",
-            # renombrar empresa_id → sede_id en ptc_persona (empresas vienen de Sede)
-            "ALTER TABLE ptc_persona RENAME COLUMN empresa_id TO sede_id",
-            # score de ascenso
-            "ALTER TABLE ptc_persona ADD COLUMN score INTEGER DEFAULT 0",
-            "ALTER TABLE ptc_capacitacion ADD COLUMN documentos TEXT DEFAULT '[]'",
-            "ALTER TABLE ptc_persona ADD COLUMN fecha_nacimiento DATE DEFAULT NULL",
-            "ALTER TABLE ptc_persona ADD COLUMN edad INTEGER DEFAULT NULL",
-            "ALTER TABLE ptc_cargo ADD COLUMN org_context TEXT DEFAULT ''",
-            "ALTER TABLE ptc_cargo ADD COLUMN org_key TEXT DEFAULT ''",
-            "ALTER TABLE ptc_cargo ADD COLUMN org_number TEXT DEFAULT ''",
-            "ALTER TABLE ptc_cargo ADD COLUMN org_image_url TEXT DEFAULT ''",
-            "ALTER TABLE ptc_cargo ADD COLUMN org_pos_x REAL DEFAULT NULL",
-            "ALTER TABLE ptc_cargo ADD COLUMN org_pos_y REAL DEFAULT NULL",
-            "ALTER TABLE ptc_persona ADD COLUMN jefe_directo_id INTEGER DEFAULT NULL",
-            # ptc_evento ya existía de una versión anterior de Agenda (borrada y
-            # reconstruida) — create_all() no altera tablas ya existentes, así
-            # que las columnas nuevas de "tipo #1" hay que agregarlas a mano.
-            "ALTER TABLE ptc_evento ADD COLUMN foto_evidencia_url TEXT DEFAULT ''",
-            "ALTER TABLE ptc_evento ADD COLUMN acta_firmada_url TEXT DEFAULT ''",
-            # columnas de la versión anterior de Agenda, ya no están en el modelo —
-            # "lugar" quedó NOT NULL sin default físico y tumbaba todo INSERT.
-            "ALTER TABLE ptc_evento DROP COLUMN lugar",
-            "ALTER TABLE ptc_evento DROP COLUMN estado",
-            "ALTER TABLE ptc_evento DROP COLUMN notificacion_enviada",
-            # Teams se quita por ahora (2026-07-22) — columnas físicas quedan
-            # huérfanas, inofensivo (SQLAlchemy solo lee columnas del modelo).
-            "ALTER TABLE ptc_evento ADD COLUMN finalizada_en TEXT DEFAULT NULL",
-            # tipo #2 — plataforma (sede) donde se realiza la inducción
-            "ALTER TABLE ptc_cap_dia ADD COLUMN sede_id INTEGER DEFAULT NULL",
-            "ALTER TABLE ptc_evento ADD COLUMN sede_id INTEGER DEFAULT NULL",
-            "ALTER TABLE ptc_persona ADD COLUMN firma_url TEXT DEFAULT ''",
-            "ALTER TABLE ptc_evaluacion ADD COLUMN origen TEXT DEFAULT 'manual'",
-            "ALTER TABLE ptc_sancion ADD COLUMN origen TEXT DEFAULT 'manual'",
-            "ALTER TABLE ptc_novedad ADD COLUMN origen TEXT DEFAULT 'manual'",
-            "ALTER TABLE ptc_capacitacion ADD COLUMN tipo TEXT DEFAULT 'Interna'",
-            "ALTER TABLE ptc_capacitacion ADD COLUMN costo REAL DEFAULT NULL",
-            "ALTER TABLE ptc_novedad ADD COLUMN aprobador_persona_id INTEGER DEFAULT NULL",
-            "ALTER TABLE ptc_novedad ADD COLUMN firma_aprobador_url TEXT DEFAULT ''",
-            "ALTER TABLE ptc_novedad ADD COLUMN aprobado_en TEXT DEFAULT NULL",
-            # tipo/costo de la capacitación viven en el evento real (Agenda),
-            # no en un formulario aparte — ver _sync_capacitacion en tc_agenda.py.
-            "ALTER TABLE ptc_evento ADD COLUMN modalidad TEXT DEFAULT 'Interna'",
-            "ALTER TABLE ptc_evento ADD COLUMN costo REAL DEFAULT NULL",
-            "ALTER TABLE ptc_persona ADD COLUMN tarjeta TEXT DEFAULT ''",
-            "ALTER TABLE ptc_persona ADD COLUMN tarjeta_fecha_asignacion DATE DEFAULT NULL",
-            # NIT — llave de emparejamiento con Citas (crm_2.0), ver PtcCliente.nit
-            "ALTER TABLE ptc_cliente ADD COLUMN nit TEXT DEFAULT ''",
-        ]:
-            try:
-                conn.execute(text(sql))
-                conn.commit()
-            except Exception:
-                pass
-        conn.execute(text(
-            "CREATE TABLE IF NOT EXISTS ptc_cargo_sede "
-            "(cargo_id INTEGER NOT NULL, sede_id INTEGER NOT NULL, PRIMARY KEY (cargo_id, sede_id))"
-        ))
-        conn.execute(text(
-            "CREATE TABLE IF NOT EXISTS ptc_config "
-            "(key TEXT PRIMARY KEY, value TEXT)"
-        ))
-        conn.execute(text(
-            "CREATE INDEX IF NOT EXISTS ix_ptc_cliente_nit ON ptc_cliente (nit)"
-        ))
-        conn.commit()
-
-        conn.execute(text(
-            "CREATE TABLE IF NOT EXISTS ptc_cliente_asignacion "
-            "(cliente_id INTEGER NOT NULL, sede_id INTEGER NOT NULL, "
-            "persona_id INTEGER DEFAULT NULL, "
-            "PRIMARY KEY (cliente_id, sede_id))"
-        ))
-        conn.execute(text(
-            "CREATE TABLE IF NOT EXISTS ptc_cliente_analista "
-            "(id INTEGER PRIMARY KEY AUTOINCREMENT, cliente_id INTEGER NOT NULL, "
-            "persona_id INTEGER NOT NULL, "
-            "UNIQUE (cliente_id, persona_id))"
-        ))
-        conn.commit()
-
-        row = conn.execute(text("SELECT value FROM ptc_config WHERE key='organigrama_reset_v1'")).first()
-        if not row:
-            conn.execute(text("UPDATE ptc_cargo SET parent_id = NULL, en_organigrama = 0"))
-            conn.execute(text("INSERT INTO ptc_config (key, value) VALUES ('organigrama_reset_v1', 'done')"))
-            conn.commit()
+    """Crea las tablas de T&C (esquema `personal`). Solo estructura: no inserta datos.
+    Una columna nueva en una tabla que ya existe se agrega aquí con `ADD COLUMN IF NOT EXISTS`."""
+    crear_tablas(get_personal_engine(), _PERSONAL_TABLES)
+    with get_personal_engine().begin() as conn:
+        conn.execute(text("CREATE TABLE IF NOT EXISTS ptc_config (key TEXT PRIMARY KEY, value TEXT)"))
+        conn.exec_driver_sql(SQL_SIN_ACENTOS)

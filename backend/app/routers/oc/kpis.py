@@ -4,6 +4,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
+from sqlalchemy import extract
 from sqlmodel import Session, func, select
 
 from app.core.deps import get_current_user, require_compras
@@ -466,8 +467,8 @@ def get_kpis(
     ).all()
     top_proveedores = [ConteoItem(label=r[0], count=r[1]) for r in proveedor_rows]
 
-    # 9. Tiempos en días (SQLite julianday vía SQLAlchemy)
-    _jd_asig = func.julianday(SolicitudOC.fecha_asignacion) - func.julianday(SolicitudOC.fecha_solicitud)
+    # 9. Tiempos en días
+    _jd_asig = extract("epoch", SolicitudOC.fecha_asignacion - SolicitudOC.fecha_solicitud) / 86400.0
     _asig_row = oc_db.exec(
         select(func.avg(_jd_asig))
         .where(SolicitudOC.archivada == False)  # noqa: E712
@@ -486,7 +487,7 @@ def get_kpis(
     _m_asig_val = _scalar_from_exec_one(_m_asig)
     muestras_asignacion = int(_m_asig_val) if _m_asig_val is not None else 0
 
-    _jd_cot = func.julianday(SolicitudOC.fecha_cotizacion) - func.julianday(SolicitudOC.fecha_solicitud)
+    _jd_cot = extract("epoch", SolicitudOC.fecha_cotizacion - SolicitudOC.fecha_solicitud) / 86400.0
     _cot_row = oc_db.exec(
         select(func.avg(_jd_cot))
         .where(SolicitudOC.archivada == False)  # noqa: E712

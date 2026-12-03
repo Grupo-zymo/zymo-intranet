@@ -101,7 +101,7 @@ def _sedes_inactivas(db: Session) -> set[int]:
 def _set_sedes_inactivas(db: Session, sede_ids: list[int]) -> None:
     payload = json.dumps(sorted(set(sede_ids)))
     db.execute(
-        text("INSERT OR REPLACE INTO ptc_config (key, value) VALUES (:k, :v)"),
+        text("INSERT INTO ptc_config (key, value) VALUES (:k, :v) ON CONFLICT (key) DO UPDATE SET value = excluded.value"),
         {"k": _CONFIG_SEDES_INACTIVAS, "v": payload},
     )
 

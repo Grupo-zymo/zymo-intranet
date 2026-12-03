@@ -3,10 +3,8 @@ from pydantic_settings import BaseSettings
 
 class Settings(BaseSettings):
     secret_key: str
-    database_url: str = "sqlite:///./data/intranet.db"
-    oc_database_url: str = "sqlite:///./data/oc.db"
-    sgc_database_url: str = "sqlite:///./data/sgc.db"
-    financiero_database_url: str = "sqlite:///./data/financiero.db"
+    # PostgreSQL (obligatorio). Un esquema por módulo, ver app/database.py
+    zymo_database_url: str = ""
     access_token_expire_minutes: int = 480  # 8 horas
 
     # Credenciales del admin inicial (se crea solo si no existe ningún admin)
@@ -48,11 +46,7 @@ class Settings(BaseSettings):
     # URL base de la intranet (para links en emails)
     intranet_url: str = "http://localhost:81"
 
-    # ── Módulo Gerencial (PostgreSQL — piloto migración) ──────────────────────
-    gerencial_database_url: str = "sqlite:///./data/gerencial.db"  # Override con PostgreSQL en producción
-
     # ── Módulo T&C — Talento y Cultura (Personal) ─────────────────────────────
-    personal_database_url: str = "sqlite:///./data/personal.db"
     tc_manuales_dir: str = "/app/data/tc_manuales"
     tc_fotos_dir: str = "/app/data/tc_fotos"
     tc_docs_dir: str = "/app/data/tc_docs"
@@ -64,10 +58,6 @@ class Settings(BaseSettings):
     # ── Anthropic / Claude (análisis IA del SIG — la API key nunca sale del servidor) ──
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-sonnet-4-6"
-
-    # ── PostgreSQL principal Python (reemplaza SQLite progresivamente) ─────────
-    # Cuando esté vacío el sistema sigue usando los SQLite individuales (fallback).
-    zymo_database_url: str = ""
 
     # ── Versión del APK Android (aviso de actualización; GET /api/app/version) ──
     app_android_min_version_code: int = 1

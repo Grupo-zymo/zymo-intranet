@@ -1,38 +1,16 @@
 """
-Base de datos del módulo gerencial — PostgreSQL.
+Base de datos del módulo gerencial (PostgreSQL, esquema `gerencial`).
 
-Es el piloto de migración del sistema a PostgreSQL. Contiene:
-- gerencial_tareas: tareas de Andrés/Andrea con descripción gerencial generada por ZYMO
+- gerencial_tareas: tareas de Andrés/Andrea con descripción gerencial
 - gerencial_ordenes: órdenes directas del gerente a áreas
-
-══════════════════════════════════════════════════════════════════
-MIGRACIÓN A POSTGRESQL — APLICA A TODOS LOS SCHEMAS DEL SISTEMA
-══════════════════════════════════════════════════════════════════
-
-Cuando se migre este módulo a PostgreSQL, el mismo proceso aplica
-para TODOS los schemas. Orden recomendado:
-
-  1. gerencial  → GERENCIAL_DATABASE_URL   (este archivo — piloto)
-  2. oc         → OC_DATABASE_URL          (oc_database.py)
-  3. intranet   → DATABASE_URL             (database.py)
-
-Proceso por schema:
-  1. Levantar contenedor PostgreSQL (ver docker-compose.yml)
-  2. Cambiar la variable de entorno del schema en .env
-  3. Reiniciar el servicio backend — las tablas se crean solas en lifespan
-  4. Migrar datos históricos si aplica (script separado)
-
-No se requieren cambios en el código — solo en las variables de entorno.
-══════════════════════════════════════════════════════════════════
 """
 import uuid
 from datetime import date, datetime
 from typing import Optional
 
-from sqlmodel import Field, SQLModel, Session, create_engine
+from sqlmodel import Field, SQLModel, Session
 
-from app.config import settings
-from app.sqlite_paths import ensure_sqlite_parent_dir
+from app.database import crear_engine_esquema, crear_tablas
 
 _gerencial_engine = None
 
@@ -40,12 +18,7 @@ _gerencial_engine = None
 def get_gerencial_engine():
     global _gerencial_engine
     if _gerencial_engine is None:
-        url = settings.gerencial_database_url
-        connect_args = {}
-        if "sqlite" in url.lower():
-            ensure_sqlite_parent_dir(url)
-            connect_args = {"check_same_thread": False}
-        _gerencial_engine = create_engine(url, connect_args=connect_args)
+        _gerencial_engine = crear_engine_esquema("gerencial")
     return _gerencial_engine
 
 
@@ -124,10 +97,4 @@ _GERENCIAL_TABLES = {"gerencial_tareas", "gerencial_ordenes"}
 
 
 def create_gerencial_tables() -> None:
-    from app.gerencial_database import GerencialTarea, GerencialOrden  # noqa: F401
-    tables = [
-        SQLModel.metadata.tables[t]
-        for t in _GERENCIAL_TABLES
-        if t in SQLModel.metadata.tables
-    ]
-    SQLModel.metadata.create_all(get_gerencial_engine(), tables=tables)
+    crear_tablas(get_gerencial_engine(), _GERENCIAL_TABLES)

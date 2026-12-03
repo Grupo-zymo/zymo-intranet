@@ -3,10 +3,11 @@
 from unittest.mock import patch
 
 import pytest
+from sqlalchemy import event
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
-from app.personal_database import PtcPersona, registrar_sin_acentos, sin_acentos
+from app.personal_database import PtcPersona, sin_acentos
 from app.routers import personal
 
 
@@ -18,7 +19,7 @@ class _MainDbVacia:
 @pytest.fixture()
 def db():
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    registrar_sin_acentos(engine)
+    event.listen(engine, "connect", lambda c, _: c.create_function("sin_acentos", 1, sin_acentos))
     SQLModel.metadata.create_all(engine, tables=[SQLModel.metadata.tables[PtcPersona.__tablename__]])
     with Session(engine) as session:
         session.add_all([

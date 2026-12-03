@@ -1391,7 +1391,7 @@ def _get_retiro_persona_ids(db: Session) -> list[int]:
 def _set_retiro_persona_ids(db: Session, persona_ids: list[int]) -> None:
     payload = json.dumps(sorted(set(persona_ids)))
     db.execute(
-        text("INSERT OR REPLACE INTO ptc_config (key, value) VALUES (:k, :v)"),
+        text("INSERT INTO ptc_config (key, value) VALUES (:k, :v) ON CONFLICT (key) DO UPDATE SET value = excluded.value"),
         {"k": _RETIRO_PERSONAS_CONFIG_KEY, "v": payload},
     )
     db.commit()
@@ -2043,7 +2043,7 @@ def listar_capacitaciones(
     rows = db.exec(
         select(PtcCapacitacion)
         .where(PtcCapacitacion.persona_id == persona_id)
-        .order_by(col(PtcCapacitacion.fecha).desc())
+        .order_by(col(PtcCapacitacion.fecha).desc().nulls_last())
     ).all()
     return [
         {
@@ -2117,7 +2117,7 @@ def listar_evaluaciones(
     rows = db.exec(
         select(PtcEvaluacion)
         .where(PtcEvaluacion.persona_id == persona_id)
-        .order_by(col(PtcEvaluacion.fecha).desc())
+        .order_by(col(PtcEvaluacion.fecha).desc().nulls_last())
     ).all()
     return [
         {
@@ -2190,7 +2190,7 @@ def listar_sanciones(
     rows = db.exec(
         select(PtcSancion)
         .where(PtcSancion.persona_id == persona_id)
-        .order_by(col(PtcSancion.fecha).desc())
+        .order_by(col(PtcSancion.fecha).desc().nulls_last())
     ).all()
     return [
         {
@@ -2261,7 +2261,7 @@ def listar_novedades(
     rows = db.exec(
         select(PtcNovedad)
         .where(PtcNovedad.persona_id == persona_id)
-        .order_by(col(PtcNovedad.fecha_inicio).desc())
+        .order_by(col(PtcNovedad.fecha_inicio).desc().nulls_last())
     ).all()
     return [
         {
@@ -2324,7 +2324,7 @@ def listar_todas_novedades(
     _: User = Depends(require_tc_sensible),
 ):
     """Lista todas las novedades del módulo, opcionalmente filtradas por estado."""
-    q = select(PtcNovedad).order_by(col(PtcNovedad.fecha_inicio).desc())
+    q = select(PtcNovedad).order_by(col(PtcNovedad.fecha_inicio).desc().nulls_last())
     if estado:
         q = q.where(PtcNovedad.estado == estado)
     rows = db.exec(q).all()

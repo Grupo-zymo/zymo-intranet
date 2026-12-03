@@ -88,40 +88,14 @@ _DEFAULT_ROLES = [
 
 def _migrate_db() -> None:
     """Agrega columnas nuevas si la tabla ya existe (migraciones ligeras)."""
-    with get_engine().connect() as conn:
-        # Phase 2: label fue agregado al modelo sin migración
-        try:
-            conn.execute(text("ALTER TABLE role ADD COLUMN label VARCHAR(100) NOT NULL DEFAULT ''"))
-            conn.commit()
-            print("[migrate] Columna label agregada.")
-        except Exception:
-            pass  # La columna ya existe
-        # Phase 3: app_permissions
-        try:
-            conn.execute(text("ALTER TABLE role ADD COLUMN app_permissions JSON"))
-            conn.commit()
-            print("[migrate] Columna app_permissions agregada.")
-        except Exception:
-            pass  # La columna ya existe
-        try:
-            conn.execute(
-                text(
-                    "ALTER TABLE sede ADD COLUMN visible_en_solicitudes_oc "
-                    "INTEGER NOT NULL DEFAULT 1",
-                ),
-            )
-            conn.commit()
-            print("[migrate] Columna sede.visible_en_solicitudes_oc agregada.")
-        except Exception:
-            pass
-    # conexión propia: un ALTER que falla en Postgres aborta la transacción y arrastraría al siguiente
-    with get_engine().connect() as conn:
-        try:
-            conn.execute(text('ALTER TABLE "user" ADD COLUMN areas_extra JSON'))
-            conn.commit()
-            print("[migrate] Columna user.areas_extra agregada.")
-        except Exception:
-            conn.rollback()  # La columna ya existe
+    with get_engine().begin() as conn:
+        for sql in (
+            "ALTER TABLE role ADD COLUMN IF NOT EXISTS label VARCHAR(100) NOT NULL DEFAULT ''",
+            "ALTER TABLE role ADD COLUMN IF NOT EXISTS app_permissions JSON",
+            "ALTER TABLE sede ADD COLUMN IF NOT EXISTS visible_en_solicitudes_oc BOOLEAN NOT NULL DEFAULT TRUE",
+            'ALTER TABLE "user" ADD COLUMN IF NOT EXISTS areas_extra JSON',
+        ):
+            conn.execute(text(sql))
     with Session(get_engine()) as session:
         for sede_row in session.exec(select(Sede)).all():
             if sede_row.name.strip().lower() == "transversal":
@@ -146,10 +120,7 @@ def _resync_pg_sequences() -> None:
     fallaba con UniqueViolation porque user_id_seq se quedó en 1 tras migrar
     intranet.db). Idempotente y sin efecto si las secuencias ya están al día.
     """
-    engine = get_engine()
-    if engine.dialect.name != "postgresql":
-        return  # setval/pg_get_serial_sequence no aplican a SQLite (dev local)
-    with engine.connect() as conn:
+    with get_engine().connect() as conn:
         for table in _TABLES_WITH_SERIAL_ID:
             try:
                 conn.execute(
@@ -161,6 +132,7 @@ def _resync_pg_sequences() -> None:
                 )
                 conn.commit()
             except Exception as exc:
+                conn.rollback()
                 print(f"[migrate] No se pudo resincronizar la secuencia de {table}: {exc}")
 
 
@@ -231,38 +203,6 @@ def _seed_admin() -> None:
         print(f"[seed] Admin creado: {settings.first_admin_email}")
 
 
-def _migrate_oc_db() -> None:
-    """Agrega columnas nuevas a oc.db sin tocar datos existentes."""
-    nuevas_columnas = [
-        ("evidencia_url", "TEXT"),
-        ("plataforma", "VARCHAR(100)"),
-        ("numero_remision", "VARCHAR(100)"),
-        ("observaciones_compras", "TEXT"),
-        ("fecha_estimada_entrega", "DATE"),
-        ("fecha_confirmada_entrega", "DATE"),
-        ("numero_factura", "VARCHAR(100)"),
-        ("aval_compra", "VARCHAR(200)"),
-        ("observacion_contabilidad", "TEXT"),
-        ("fecha_recibida_factura", "DATE"),
-        ("fecha_asignacion", "DATETIME"),
-        ("fecha_en_plataforma", "DATETIME"),
-        ("tipo_solicitud", "VARCHAR(20) DEFAULT 'compra'"),
-        ("tipo_mantenimiento", "VARCHAR(20)"),
-        ("tiene_proforma", "BOOLEAN DEFAULT 0"),
-        ("proforma_path", "TEXT"),
-        ("fecha_cerrado", "DATETIME"),
-        ("archivada", "BOOLEAN DEFAULT 0"),
-    ]
-    with get_oc_engine().connect() as conn:
-        for col, tipo in nuevas_columnas:
-            try:
-                conn.execute(text(f"ALTER TABLE oc_solicitudes ADD COLUMN {col} {tipo}"))
-                conn.commit()
-                print(f"[migrate_oc] Columna {col} agregada.")
-            except Exception:
-                pass  # Ya existe
-
-
 def _normalize_plataformas_oc() -> None:
     """Normaliza valores históricos del campo plataforma en oc_solicitudes.
 
@@ -296,38 +236,6 @@ def _normalize_plataformas_oc() -> None:
                 print(f"[normalize_plataformas] '{canonical}' ← normalizados {count} registros ({', '.join(variantes)}).")
 
 
-def _migrate_oc_cotizaciones() -> None:
-    """Agrega columnas nuevas a oc_cotizaciones sin tocar datos existentes."""
-    nuevas = [
-        ("proveedor_nit", "VARCHAR(50)"),
-        ("valor_antes_iva", "REAL"),
-        ("valor_iva", "REAL"),
-        ("forma_pago", "VARCHAR(200)"),
-        ("plazo_entrega", "VARCHAR(200)"),
-        ("garantia", "VARCHAR(300)"),
-        ("anticipo", "VARCHAR(200)"),
-        ("pago_saldo", "VARCHAR(200)"),
-        ("items", "JSON"),  # lista de ítems multi-producto [{descripcion, cantidad, valor_unitario, ...}]
-    ]
-    with get_oc_engine().connect() as conn:
-        for col, tipo in nuevas:
-            try:
-                conn.execute(text(f"ALTER TABLE oc_cotizaciones ADD COLUMN {col} {tipo}"))
-                conn.commit()
-                print(f"[migrate_oc_cot] Columna {col} agregada.")
-            except Exception:
-                pass
-        # Renombrar fecha_vigencia → fecha_estimada_entrega (SQLite 3.25+)
-        try:
-            conn.execute(text(
-                "ALTER TABLE oc_cotizaciones RENAME COLUMN fecha_vigencia TO fecha_estimada_entrega"
-            ))
-            conn.commit()
-            print("[migrate_oc_cot] Columna fecha_vigencia renombrada a fecha_estimada_entrega.")
-        except Exception:
-            pass  # Ya renombrada o columna no existía
-
-
 _log = logging.getLogger("zymo.scheduler")
 
 
@@ -355,8 +263,6 @@ async def lifespan(app: FastAPI):
     _seed_areas_sedes()
     _seed_admin()
     create_oc_tables()
-    _migrate_oc_db()
-    _migrate_oc_cotizaciones()
     _normalize_plataformas_oc()
     create_sgc_tables()
     create_financiero_tables()

@@ -254,6 +254,7 @@ def seed_organigrama_if_needed(main_db: Session) -> None:
 
     with engine.connect() as conn:
         conn.execute(text(
-            "INSERT OR REPLACE INTO ptc_config (key, value) VALUES ('organigrama_seed_v2', 'done')"
+            "INSERT INTO ptc_config (key, value) VALUES ('organigrama_seed_v2', 'done') "
+            "ON CONFLICT (key) DO UPDATE SET value = excluded.value"
         ))
         conn.commit()

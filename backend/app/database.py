@@ -1,25 +1,50 @@
+from sqlalchemy import String, text
 from sqlmodel import SQLModel, create_engine, Session
 from app.config import settings
-from app.sqlite_paths import ensure_sqlite_parent_dir
 
 _engine = None
+
+
+def _url() -> str:
+    if not settings.zymo_database_url:
+        raise RuntimeError("ZYMO_DATABASE_URL no está configurada: el backend funciona solo con PostgreSQL.")
+    return settings.zymo_database_url
 
 
 def get_engine():
     global _engine
     if _engine is None:
-        url = settings.zymo_database_url or settings.database_url
-        if url.startswith("sqlite"):
-            ensure_sqlite_parent_dir(url)
-        _engine = create_engine(
-            url,
-            connect_args={"check_same_thread": False} if "sqlite" in url else {},
-        )
+        _engine = create_engine(_url())
     return _engine
 
 
+def crear_engine_esquema(esquema: str):
+    """Engine de un módulo: el mismo PostgreSQL, en su propio esquema (search_path). Las consultas no llevan prefijo.
+    TimeZone=UTC: las columnas son `timestamp` sin zona y el código guarda datetimes UTC con zona."""
+    with get_engine().begin() as conn:
+        conn.execute(text(f"CREATE SCHEMA IF NOT EXISTS {esquema}"))
+    return create_engine(
+        _url(),
+        connect_args={"options": f"-c search_path={esquema} -c timezone=UTC"},
+        pool_pre_ping=True,
+    )
+
+
+def crear_tablas(engine, nombres) -> None:
+    """create_all para las tablas de un módulo, sin llaves foráneas ni topes de longitud: estas tablas vienen de SQLite,
+    que nunca exigió ninguno de los dos (hay datos históricos que no los cumplen y flujos de borrado que cuentan con ello)."""
+    tablas = [SQLModel.metadata.tables[n] for n in sorted(nombres)]
+    for tabla in tablas:
+        for fk in tabla.foreign_key_constraints:
+            fk.ddl_if(dialect="sqlite")
+        for columna in tabla.columns:
+            if getattr(getattr(columna.type, "impl", columna.type), "length", None):
+                columna.type = String()
+    SQLModel.metadata.create_all(engine, tables=tablas)
+
+
 def create_db_and_tables() -> None:
-    """Crea solo las tablas de la intranet en intranet.db."""
+    """Crea solo las tablas de la intranet (esquema public)."""
     from app.models.user import User
     from app.models.role import Role
     from app.models.area import Area
