@@ -5,6 +5,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary"
 import { CargandoPagina } from "@/components/layout/CargandoPagina"
 import { useBotonAtras } from "@/hooks/useBotonAtras"
 import { BloqueoBiometrico, OfertaBiometria } from "@/components/SesionSegura"
+import { AvisoMantenimiento } from "@/components/AvisoMantenimiento"
 import { VersionApp } from "@/components/VersionApp"
 import { loginSilencioso } from "@/hooks/useAuth"
 import { esNativo } from "@/lib/entorno"
@@ -374,6 +375,7 @@ export default function App() {
       <BloqueoDeApertura />
       <OfertaBiometria />
       <VersionApp />
+      <AvisoMantenimiento />
       <Suspense fallback={<CargandoPagina />}>
       <Routes>
         <Route path="/" element={<Navigate to="/dashboard" replace />} />
