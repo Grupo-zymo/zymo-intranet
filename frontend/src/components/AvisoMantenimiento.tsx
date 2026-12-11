@@ -20,14 +20,15 @@ export function AvisoMantenimiento() {
   const [cerrada, setCerrada] = useState("")
 
   useEffect(() => {
-    const id = window.setInterval(() => setAhora(Date.now()), 30_000)
+    const id = window.setInterval(() => setAhora(Date.now()), 5_000)
     return () => window.clearInterval(id)
   }, [])
 
   const fase = ahora < INICIO ? "antes" : "durante"
-  // Una confirmación por persona y por fase: al empezar el mantenimiento vuelve a salir.
+  // El aviso previo se confirma una vez por persona; al llegar la hora vuelve como bloqueo.
   const clave = `aviso-mnt-2026-12-11:${user?.id}:${fase}`
-  if (!user || ahora >= VENCE || cerrada === clave || leido(clave)) return null
+  // Durante la ventana es un bloqueo: no se puede cerrar y se quita solo al vencer.
+  if (!user || ahora >= VENCE || (fase === "antes" && (cerrada === clave || leido(clave)))) return null
 
   const cerrar = () => {
     try {
@@ -54,6 +55,7 @@ function Cuadro({ nombre, antes, alCerrar }: { nombre: string; antes: boolean; a
       ref={ref}
       onCancel={(e) => e.preventDefault()}
       onKeyDown={(e) => e.key === "Escape" && e.preventDefault()}
+      onClose={(e) => !antes && e.currentTarget.showModal()}
       aria-labelledby="aviso-mnt-titulo"
       aria-describedby="aviso-mnt-texto"
       className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-3xl border-0 bg-white p-0 text-[#18181B] shadow-[0_24px_64px_rgba(0,0,0,0.35)] backdrop:bg-black/60 animate-in fade-in zoom-in-95 duration-300 motion-reduce:animate-none"
@@ -71,23 +73,27 @@ function Cuadro({ nombre, antes, alCerrar }: { nombre: string; antes: boolean; a
           <strong>{nombre}</strong>, vamos a trasladar el nuevo servidor al rack.{" "}
           {antes ? "Guarda tu trabajo antes de esa hora." : "En este momento no realices cambios."}
         </p>
-        <label className="mt-7 flex min-h-14 cursor-pointer items-center gap-4 rounded-2xl border-2 border-zinc-300 px-5 py-3 text-lg font-semibold transition-colors has-[:checked]:border-[#18181B] has-[:checked]:bg-zinc-100">
-          <input
-            type="checkbox"
-            checked={entiendo}
-            onChange={(e) => setEntiendo(e.target.checked)}
-            className="size-6 shrink-0 cursor-pointer accent-[#C3182A]"
-          />
-          He leído y entiendo
-        </label>
-        <button
-          type="button"
-          disabled={!entiendo}
-          onClick={alCerrar}
-          className="mt-4 min-h-14 w-full rounded-2xl bg-[#18181B] px-5 text-lg font-semibold text-white transition-[transform,background-color] active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-600"
-        >
-          Cerrar anuncio
-        </button>
+        {antes && (
+          <>
+            <label className="mt-7 flex min-h-14 cursor-pointer items-center gap-4 rounded-2xl border-2 border-zinc-300 px-5 py-3 text-lg font-semibold transition-colors has-[:checked]:border-[#18181B] has-[:checked]:bg-zinc-100">
+              <input
+                type="checkbox"
+                checked={entiendo}
+                onChange={(e) => setEntiendo(e.target.checked)}
+                className="size-6 shrink-0 cursor-pointer accent-[#C3182A]"
+              />
+              He leído y entiendo
+            </label>
+            <button
+              type="button"
+              disabled={!entiendo}
+              onClick={alCerrar}
+              className="mt-4 min-h-14 w-full rounded-2xl bg-[#18181B] px-5 text-lg font-semibold text-white transition-[transform,background-color] active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-600"
+            >
+              Cerrar anuncio
+            </button>
+          </>
+        )}
       </div>
     </dialog>
   )
