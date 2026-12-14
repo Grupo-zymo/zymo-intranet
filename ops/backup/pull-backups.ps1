@@ -20,12 +20,21 @@ New-Item -ItemType Directory -Force $Dest | Out-Null
 $log = Join-Path $Dest "pull.log"
 function Log($m) { "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $m" | Tee-Object -FilePath $log -Append | Write-Host }
 
+# ssh informativo con tope de 45 s: a través de cloudflared a veces se queda colgado minutos (14-dic-2026: 14 min)
+# y no debe frenar ni dejar sin registrar una descarga que ya salió bien.
+function SshCorto($cmd) {
+  $out = Join-Path $env:TEMP "ssh-corto-$PID.txt"
+  $p = Start-Process ssh -ArgumentList ($sshOpts + @($Server, "`"$cmd`"")) -NoNewWindow -PassThru -RedirectStandardOutput $out -RedirectStandardError "$out.err"
+  if (-not $p.WaitForExit(45000)) { $p.Kill(); return "(sin respuesta en 45 s)" }
+  Get-Content $out -ErrorAction SilentlyContinue
+}
+
 $stamp = Get-Date -Format "yyyyMMdd-HHmm"
 $tmp = Join-Path $Dest ".recibiendo-$stamp"
 try {
   Log "inicio: $Server -> $Dest"
   # 1) ¿el servidor reporta problemas con sus propios respaldos?
-  $alerta = ssh @sshOpts $Server 'cat ~/zymo-backups/ALERTA_RESPALDOS.txt 2>/dev/null; cat ~/zymo-backups/daily/LAST_FAILURE 2>/dev/null'
+  $alerta = SshCorto 'cat ~/zymo-backups/ALERTA_RESPALDOS.txt 2>/dev/null; cat ~/zymo-backups/daily/LAST_FAILURE 2>/dev/null'
   if ($alerta) { Log "ATENCION, el servidor reporta: $($alerta -join ' | ')" }
 
   # 2) descarga (carpeta daily completa: Postgres, SQLite y adjuntos)
@@ -46,7 +55,7 @@ try {
   }
   Rename-Item $tmp (Join-Path $Dest $stamp)
   $mb = [math]::Round(((Get-ChildItem (Join-Path $Dest $stamp) -Recurse -File | Measure-Object Length -Sum).Sum) / 1MB, 1)
-  Log "OK: $stamp ($($pg.Count) Postgres, $($sq.Count) SQLite, $mb MB). Copia del servidor: $(ssh @sshOpts $Server 'cat ~/zymo-backups/daily/LAST_SUCCESS')"
+  Log "OK: $stamp ($($pg.Count) Postgres, $($sq.Count) SQLite, $mb MB). Copia del servidor: $(SshCorto 'cat ~/zymo-backups/daily/LAST_SUCCESS')"
 
   # 3b) copia cifrada a OneDrive (si se pidió). Un fallo aquí no invalida la descarga local.
   if ($OneDrive) {
