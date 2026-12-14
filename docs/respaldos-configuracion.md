@@ -94,3 +94,15 @@ Los `uploads`/`backend_data` de la intranet se copian aunque su contenedor esté
   - `check-backups.sh` — vigilante de alertas.
 - Respaldo semanal: `~/backup/backup-databases.sh` en el servidor (anterior a esta configuración).
 - Programación: `crontab -l` del usuario `analista_desarrollo`, bloques `ZYMO WEEKLY DATABASE BACKUP` y `ZYMO DAILY DB COPY`.
+
+## 10. Respaldo de SISLOGIC al servidor nuevo y arreglos del 14 de diciembre de 2026
+
+**Respaldo diario de SISLOGIC.** Tarea `IyD - respaldo SISLOGIC al servidor nuevo` en SERVERAPP-01 (SYSTEM, todos los días 02:30). `ops/backup/sislogic-subir.ps1`: gbak de `SISLOGIC.FDB` → se comprueba restaurándolo a un temporal (si no restaura, no se sube) → SFTP a `/srv/respaldo-entrada/sislogic/` del servidor nuevo → retención de 14 copias allá y 3 en Windows. La cuenta `respaldo_sislogic` (solo SFTP, encerrada, sin shell) se crea con `ops/backup/sislogic-acceso.sh`. La clave de SYSDBA va en un archivo aparte (`.clave-sysdba`), no en el script. Probado: 2 copias de 49,5 MB en el destino.
+
+**Arreglos hechos el mismo día:**
+- Servidor nuevo, `/srv/migracion/respaldo.sh`: tres montajes que son archivos (`s3.json`, `herramientas.py`, `Caddyfile`) se empaquetaban como carpetas, cada corrida terminaba con fallos y nunca limpiaba las copias viejas (fallaba desde el 4 de dic.). Ahora los archivos se empaquetan por su nombre; corrida con 0 fallos.
+- `IyD - recoger respaldos`: ignora `~\.ssh\config` de ZYMOADMIN (`-F NUL`), que tiene permisos de más y rompía todo ssh de esa cuenta.
+- Tareas `\WMS-SISLOGIC\Backup` (gbak cada 6 h) y `WMS-ETL-vivo-cada-12h` pasadas a SYSTEM: llevaban desde el 9 de dic. sin iniciar por contraseña vencida de las cuentas de dominio. Ambas probadas (el ETL volvió a sincronizar el WMS).
+- API de inventario (puerto 8080): el manejador de errores de Firebird escribía `NoneType: None` y ocultaba la causa de los 503 intermitentes; ahora registra la excepción real. Reiniciada por su tarea.
+
+**Pendiente (lo decide el usuario):** copia de `SISLOGICHIST.FDB`; carpeta `respaldo-entrada` fuera del respaldo cifrado; retención en la descarga a Windows (~17 GB/día); aviso automático si falla el respaldo del servidor nuevo; prueba de restauración de los `.age`; de dónde descarga el PC ahora que el servidor antiguo ya no respalda.
