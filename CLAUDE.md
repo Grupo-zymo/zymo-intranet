@@ -268,6 +268,13 @@ for col_def in [
 
 ---
 
+## Compras (OC) — modificaciones y cancelación (2026-12-16)
+
+- **Modificación propuesta por compras** (`routers/oc/modificaciones.py`, reglas en `services/oc_modificaciones.py`, tabla `oc_modificaciones`): la auxiliar (`mod_oc_ver` sin `mod_oc_aprobar`) propone cambios a la cotización desde `pendiente_aprobacion` hasta `cerrada`; la compra **no cambia de etapa** y se aplica solo si quien aprueba la acepta (si la rechaza, nada cambia). Una sola pendiente por compra (índice único parcial `ux_oc_modificaciones_pendiente`); una nueva reemplaza a la anterior. Al aceptar se regenera la OC y, si ya se había enviado, se reenvía al proveedor.
+- **Gotcha — la pausa:** mientras hay una modificación pendiente no se genera la OC por primera vez, ni se envía, ni se marca en plataforma, ni se aprueba/rechaza/corrige la cotización (409). Toda acción **nueva** que haga avanzar una compra debe llamar `exigir_sin_pendiente(oc_db, solicitud_id)`. Regenerar la OC («Otro formato»), cancelar y confirmar recibido (líder) siguen permitidos; cancelar descarta la pendiente.
+- **Cancelación de la directora** en cualquier etapa, incluso `entregada`/`cerrada`, con motivo de mínimo 10 caracteres. Si la OC ya había salido (`fecha_envio_oc`/`fecha_en_plataforma`/`fecha_cerrado`), la compra sigue visible en Financiero como «Cancelada» y no admite facturas nuevas.
+- La suma de los ítems de una cotización **es el valor total** (con IVA), en la cotización, en «Corregir cotización» y en la modificación.
+
 ## Mantenimiento — arquitectura FSM
 
 ### Estados y transiciones

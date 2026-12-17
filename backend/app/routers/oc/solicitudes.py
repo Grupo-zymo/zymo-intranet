@@ -19,10 +19,13 @@ from app.oc_database import get_oc_db
 from app.financiero_database import get_financiero_db
 from app.models.financiero import FacturaProveedor
 from app.models.mantenimiento import SolicitudMantenimiento
-from app.models.oc import CotizacionProveedor, EliminacionOC, EstadoOC, HistorialEstado, OrdenCompra, SolicitudOC
+from app.models.oc import (
+    CotizacionProveedor, EliminacionOC, EstadoOC, HistorialEstado, ModificacionOC, OrdenCompra, SolicitudOC,
+)
 from app.models.user import User
 from app.services.consecutivos import liberar_consecutivo, siguiente_consecutivo
 from app.services.historial import registrar_cambio_estado
+from app.services.oc_modificaciones import descartar_pendiente, exigir_sin_pendiente
 from app.services.oc_push import avisar_solicitud_nueva
 from app.services.oc_proforma import (
     cotizaciones_count,
@@ -551,6 +554,7 @@ def cambiar_estado(
 
     estado_anterior = solicitud.estado
     nuevo_estado = payload.estado
+    exigir_sin_pendiente(oc_db, solicitud_id)
 
     if nuevo_estado not in _TRANSICIONES.get(estado_anterior, set()):
         raise HTTPException(
@@ -823,6 +827,9 @@ def gestionar_solicitud(
     return solicitud
 
 
+_MIN_OBSERVACION_DIRECTIVO = 10
+
+
 @router.patch("/{solicitud_id}/cancelar", response_model=SolicitudRead)
 def cancelar_solicitud(
     solicitud_id: uuid.UUID,
@@ -832,7 +839,9 @@ def cancelar_solicitud(
     db: Session = Depends(get_db),
     oc_db: Session = Depends(get_oc_db),
 ):
-    """Cancela definitivamente una solicitud. KPI: tipo_accion=cancelacion_solicitud (estados tempranos) o cancelacion_directivo (estados post-aprobación, solo director)."""
+    """Cancela definitivamente una solicitud. KPI: tipo_accion=cancelacion_solicitud (estados tempranos) o
+    cancelacion_directivo (desde aprobada en adelante, incluso entregada o cerrada; solo quien aprueba, con una
+    observación de al menos 10 caracteres). Descarta la modificación pendiente, si hay."""
     solicitud = oc_db.get(SolicitudOC, solicitud_id)
     if not solicitud:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Solicitud no encontrada.")
@@ -848,7 +857,9 @@ def cancelar_solicitud(
         )
 
     estados_validos_base = {EstadoOC.nueva, EstadoOC.en_cotizacion, EstadoOC.pendiente_aprobacion, EstadoOC.en_correccion}
-    estados_validos_directivo = {EstadoOC.aprobada, EstadoOC.oc_enviada, EstadoOC.oc_en_plataforma}
+    estados_validos_directivo = {
+        EstadoOC.aprobada, EstadoOC.oc_enviada, EstadoOC.oc_en_plataforma, EstadoOC.entregada, EstadoOC.cerrada,
+    }
 
     if is_directivo:
         estados_validos = estados_validos_base | estados_validos_directivo
@@ -861,11 +872,20 @@ def cancelar_solicitud(
             detail=f"No se puede cancelar una solicitud en estado '{solicitud.estado}'.",
         )
 
-    tipo_accion = (
-        "cancelacion_directivo"
-        if solicitud.estado in estados_validos_directivo
-        else "cancelacion_solicitud"
-    )
+    es_directivo = solicitud.estado in estados_validos_directivo
+    justificacion = (payload.justificacion or "").strip()
+    if len(justificacion) < (_MIN_OBSERVACION_DIRECTIVO if es_directivo else 1):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                f"Escribe una observación de al menos {_MIN_OBSERVACION_DIRECTIVO} caracteres explicando la cancelación."
+                if es_directivo else "Escribe el motivo de la cancelación."
+            ),
+        )
+    tipo_accion = "cancelacion_directivo" if es_directivo else "cancelacion_solicitud"
+    descartada = descartar_pendiente(oc_db, solicitud.id, current_user.id, current_user.full_name)
+    if descartada:
+        justificacion += " (Se descartó la modificación pendiente.)"
 
     estado_anterior = solicitud.estado
     solicitud.estado = EstadoOC.cancelada
@@ -879,14 +899,16 @@ def cancelar_solicitud(
         EstadoOC.cancelada,
         usuario_id=current_user.id,
         usuario_nombre=current_user.full_name,
-        notas=payload.justificacion,
+        notas=justificacion,
         tipo_accion=tipo_accion,
     )
 
     oc_db.commit()
     oc_db.refresh(solicitud)
 
-    background_tasks.add_task(send_solicitud_rechazada, solicitud, payload.justificacion, current_user.full_name)
+    background_tasks.add_task(
+        send_solicitud_rechazada, solicitud, payload.justificacion.strip(), current_user.full_name, es_directivo,
+    )
     return solicitud
 
 
@@ -1150,6 +1172,8 @@ def eliminar_solicitud(
     ).all()
     for h in historial:
         oc_db.delete(h)
+    for m in oc_db.exec(select(ModificacionOC).where(ModificacionOC.solicitud_id == solicitud_id)).all():
+        oc_db.delete(m)
 
     for cot in cotizaciones:
         oc_db.delete(cot)

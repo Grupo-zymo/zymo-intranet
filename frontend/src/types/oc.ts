@@ -209,3 +209,49 @@ export interface KPIData {
     sugerencia_agentes: string
   }
 }
+
+// ── Modificaciones (compras propone, quien aprueba decide) ───────────────────
+
+export type EstadoModificacion = "pendiente" | "aceptada" | "rechazada" | "reemplazada" | "descartada"
+
+export type CampoModificable =
+  | "proveedor_nombre"
+  | "proveedor_nit"
+  | "proveedor_email"
+  | "numero_cotizacion_proveedor"
+  | "valor_antes_iva"
+  | "valor_iva"
+  | "valor_total"
+  | "forma_pago"
+  | "plazo_entrega"
+  | "observaciones"
+  | "items"
+
+export interface ModificacionOC {
+  id: string
+  solicitud_id: string
+  cotizacion_id: string
+  estado: EstadoModificacion
+  /** Solo los campos que cambian; en `items` antes/después son ItemCotizacion[] | null. */
+  cambios: Partial<Record<CampoModificable, { antes: unknown; despues: unknown }>>
+  motivo: string
+  autor_id: number
+  autor_nombre: string
+  creada_en: string
+  decidida_por_id: number | null
+  decidida_por_nombre: string | null
+  decidida_en: string | null
+  observacion_decision: string | null
+}
+
+export interface ModificacionPendiente extends ModificacionOC {
+  solicitud: {
+    id: string
+    consecutivo_os: string
+    descripcion: string
+    estado: string
+    nivel_prioridad: string
+    solicitante_nombre: string
+    area_solicitante: string | null
+  }
+}

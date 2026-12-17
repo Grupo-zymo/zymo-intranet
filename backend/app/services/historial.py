@@ -30,7 +30,9 @@ def registrar_cambio_estado(
     )
     db.add(entrada)
 
-    # Aviso push (no bloquea ni cambia el comportamiento; nunca lanza)
-    from app.services.oc_push import avisar_cambio_estado
+    # Aviso push solo si la etapa cambió: las correcciones y modificaciones se anotan con el mismo estado
+    # antes y después, y no deben repetir avisos como «Tu pedido llegó» o «Solicitud por aprobar». Nunca lanza.
+    if estado_anterior != estado_nuevo:
+        from app.services.oc_push import avisar_cambio_estado
 
-    avisar_cambio_estado(db, solicitud_id, estado_nuevo, usuario_id)
+        avisar_cambio_estado(db, solicitud_id, estado_nuevo, usuario_id)

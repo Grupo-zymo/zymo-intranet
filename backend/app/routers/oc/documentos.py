@@ -22,6 +22,7 @@ from app.models.user import User
 from app.oc_database import get_oc_db
 from app.services.consecutivos import siguiente_consecutivo
 from app.services.historial import registrar_cambio_estado
+from app.services.oc_modificaciones import exigir_sin_pendiente
 from app.services.oc_proforma import obtener_solicitud_con_acceso
 from app.services.platform_empresa import SLUG_MAP as _SLUG_MAP
 
@@ -220,6 +221,29 @@ def regenerar_pdf_orden_por_solicitud(
     return orden, cotizacion
 
 
+def regenerar_y_reenviar_oc(oc_db: Session, db, solicitud: SolicitudOC, background_tasks: BackgroundTasks,
+                            auxiliar_email: Optional[str] = None) -> None:
+    """Tras corregir la cotización aprobada: rehace el PDF de la OC si ya existe (en una compra entregada o cerrada,
+    con su fecha original) y, si ya se envió al proveedor y la compra sigue en curso, se la reenvía."""
+    from app.models.oc import EstadoOC
+    from app.services.email_service import send_oc_a_proveedor
+
+    if solicitud.estado == EstadoOC.pendiente_aprobacion:
+        return  # aún no hay OC vigente
+    post_cierre = solicitud.estado in (EstadoOC.entregada, EstadoOC.cerrada)
+    regen = regenerar_pdf_orden_por_solicitud(
+        oc_db, db, solicitud.id, _fecha_original_oc(solicitud) if post_cierre else None
+    )
+    if not regen or solicitud.estado not in (EstadoOC.oc_enviada, EstadoOC.oc_en_plataforma):
+        return
+    orden, cotizacion = regen
+    email_prov = orden.email_proveedor or cotizacion.proveedor_email
+    if orden.enviada_proveedor and email_prov:
+        background_tasks.add_task(
+            send_oc_a_proveedor, solicitud, orden.numero_oc, orden.pdf_path, email_prov, cotizacion.items, auxiliar_email,
+        )
+
+
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
 @router.post(
@@ -240,6 +264,8 @@ def generar_orden_compra(
 
     if orden_existente and not forzar:
         return orden_existente
+    if not orden_existente:
+        exigir_sin_pendiente(oc_db, solicitud_id)  # regenerar («Otro formato») sí se permite
 
     solicitud = oc_db.get(SolicitudOC, solicitud_id)
     if not solicitud:
@@ -365,6 +391,7 @@ async def marcar_oc_enviada(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Solo se puede marcar como enviada desde estado 'aprobada'. Estado actual: {solicitud.estado}",
         )
+    exigir_sin_pendiente(oc_db, solicitud_id)
 
     orden = oc_db.exec(
         select(OrdenCompra).where(OrdenCompra.solicitud_id == solicitud_id)
@@ -448,6 +475,7 @@ def marcar_en_plataforma(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Solo se puede marcar en plataforma desde estado 'oc_enviada'. Estado actual: {solicitud.estado}",
         )
+    exigir_sin_pendiente(oc_db, solicitud_id)
 
     estado_anterior = solicitud.estado
     solicitud.estado = EstadoOC.oc_en_plataforma

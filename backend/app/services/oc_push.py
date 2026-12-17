@@ -82,3 +82,37 @@ def avisar_solicitud_nueva(solicitud) -> None:
         )
     except Exception:
         log.warning("push OC: fallo al avisar solicitud nueva", exc_info=True)
+
+
+def avisar_modificacion_nueva(solicitud, autor_email: str) -> None:
+    """A quien aprueba: una auxiliar pidió modificar la compra."""
+    try:
+        if not push_habilitado():
+            return
+        correos = push_client.correos_con_permiso("mod_oc_aprobar", incluir_admin=False) \
+            or push_client.correos_con_permiso("__sin_permiso__", incluir_admin=True)
+        propio = (autor_email or "").strip().lower()
+        push_client.notificar(
+            [c for c in correos if c != propio], "Modificación por aprobar", _texto(solicitud),
+            f"/oc/solicitudes/{solicitud.id}", f"oc-mod-{solicitud.id}",
+        )
+    except Exception:
+        log.warning("push OC: fallo al avisar modificación nueva", exc_info=True)
+
+
+def avisar_modificacion_decidida(solicitud, autor_id: Optional[int], aceptada: bool) -> None:
+    """A la auxiliar que la pidió: se aceptó o se rechazó."""
+    try:
+        if not push_habilitado():
+            return
+        correo = _email_usuario(autor_id)
+        if not correo:
+            return
+        titulo = "Modificación aceptada" if aceptada else "Modificación rechazada"
+        resto = "La compra sigue con el cambio." if aceptada else "La compra sigue con los datos originales."
+        push_client.notificar(
+            [correo], titulo, f"{solicitud.consecutivo_os or ''} · {resto}",
+            f"/oc/solicitudes/{solicitud.id}", f"oc-mod-{solicitud.id}",
+        )
+    except Exception:
+        log.warning("push OC: fallo al avisar decisión de modificación", exc_info=True)

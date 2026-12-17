@@ -43,6 +43,9 @@ import {
   useEliminarSolicitud,
   useActualizarProforma,
   useSubirProforma,
+  useModificaciones,
+  ESTADOS_MODIFICABLES,
+  MOTIVO_PAUSA,
   type EditarCotizacionPayload,
   type CorregirDirectivoPayload,
   type PlataformaOption,
@@ -56,6 +59,7 @@ import {
   solicitudOcProformaSoloFinanciero,
 } from "@/lib/ocProforma"
 import { EtapasMovil } from "@/components/oc/ComprasMovil"
+import { ModificacionPendienteBanner, SolicitarModificacionModal } from "@/components/oc/ModificacionCompra"
 import { EstadoBadge } from "./SolicitudesPage"
 import { ImageModal } from "@/components/ui/ImageModal"
 import { absoluteApiUrl } from "@/lib/api"
@@ -111,6 +115,7 @@ export function SolicitudDetallePage() {
   const { data: auxiliar } = useUsuario(solicitud?.auxiliar_id)
   const { data: usuariosCompras = [] } = useUsuariosCompras()
   const { data: historial = [] } = useHistorialEstados(id)
+  const { data: modificaciones = [] } = useModificaciones(id)
   const asignar = useAsignarAuxiliar()
   const aprobar = useAprobarCotizacion()
   const rechazar = useRechazarCotizacion()
@@ -176,6 +181,7 @@ export function SolicitudDetallePage() {
   const [corrDirError, setCorrDirError] = useState<string | null>(null)
 
   const [mostrarCancelarDirectivo, setMostrarCancelarDirectivo] = useState(false)
+  const [mostrarSolicitarModificacion, setMostrarSolicitarModificacion] = useState(false)
   const [textoCancelarDirectivo, setTextoCancelarDirectivo] = useState("")
 
   // Formulario de corrección (solicitante)
@@ -250,6 +256,12 @@ export function SolicitudDetallePage() {
     cotizaciones.length === 0 &&
     solicitud.estado !== "en_cotizacion" &&
     !solicitudOcProformaSoloFinanciero(solicitud.estado)
+  // Modificación: compras (no aprobador) propone cambios a la cotización; mientras está pendiente la compra se pausa
+  const modificacionPendiente = modificaciones.find((m) => m.estado === "pendiente")
+  const pausada = !!modificacionPendiente
+  const cotizacionModificable = solicitud.estado === "pendiente_aprobacion" ? cotizacionPendiente : cotizacionAprobada
+  const puedeSolicitarModificacion =
+    esUsuarioCompras && !esAprobador && !!cotizacionModificable && ESTADOS_MODIFICABLES.includes(solicitud.estado)
   const muestraAvisoProformaSoloFinanciero =
     !!user &&
     canSeeOC(user.role, user.area, perms) &&
@@ -492,7 +504,7 @@ export function SolicitudDetallePage() {
   }
 
   function handleConfirmarCancelarDirectivo() {
-    if (!id || textoCancelarDirectivo.trim().length < 3) return
+    if (!id || textoCancelarDirectivo.trim().length < 10) return
     cancelarSolicitud.mutate(
       { id, justificacion: textoCancelarDirectivo.trim() },
       {
@@ -626,8 +638,8 @@ export function SolicitudDetallePage() {
                 <div className="bg-card rounded-xl shadow-xl p-6 w-full max-w-md space-y-4">
                   <h3 className="text-base font-semibold text-foreground">Cancelar solicitud (directivo)</h3>
                   <p className="text-sm text-muted-foreground">
-                    La solicitud quedará cancelada. Se notificará al solicitante por correo. Esta acción está
-                    disponible hasta que el pedido esté marcado en plataforma.
+                    La solicitud quedará cancelada en cualquier etapa (incluso entregada o cerrada). Se notificará al
+                    solicitante por correo. Si la OC ya se había enviado al proveedor, seguirá visible en Financiero como cancelada.
                   </p>
                   <div>
                     <label className="block text-xs font-medium text-foreground mb-1.5">Motivo *</label>
@@ -639,12 +651,20 @@ export function SolicitudDetallePage() {
                       placeholder="Justificación de la cancelación..."
                       autoFocus
                     />
+                    <p className={`mt-1 text-[11px] ${textoCancelarDirectivo.trim().length >= 10 ? "text-muted-foreground" : "text-amber-700"}`}>
+                      Mínimo 10 caracteres ({textoCancelarDirectivo.trim().length}/10).
+                    </p>
                   </div>
+                  {cancelarSolicitud.isError && (
+                    <p role="alert" className="rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-xs text-red-700">
+                      {getApiError(cancelarSolicitud.error)}
+                    </p>
+                  )}
                   <div className="flex gap-3 pt-1">
                     <button
                       type="button"
                       onClick={handleConfirmarCancelarDirectivo}
-                      disabled={textoCancelarDirectivo.trim().length < 3 || cancelarSolicitud.isPending}
+                      disabled={textoCancelarDirectivo.trim().length < 10 || cancelarSolicitud.isPending}
                       className="flex-1 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
                     >
                       {cancelarSolicitud.isPending ? "Procesando..." : "Confirmar cancelación"}
@@ -654,6 +674,7 @@ export function SolicitudDetallePage() {
                       onClick={() => {
                         setMostrarCancelarDirectivo(false)
                         setTextoCancelarDirectivo("")
+                        cancelarSolicitud.reset()
                       }}
                       className="rounded-lg border border-border px-4 py-2 text-sm text-foreground hover:bg-muted"
                     >
@@ -835,6 +856,15 @@ export function SolicitudDetallePage() {
                 </div>
               </div>
             )}
+
+            {mostrarSolicitarModificacion && cotizacionModificable ? (
+              <SolicitarModificacionModal
+                solicitud={solicitud}
+                cotizacion={cotizacionModificable}
+                pendiente={modificacionPendiente}
+                onClose={() => setMostrarSolicitarModificacion(false)}
+              />
+            ) : null}
 
             {mostrarCorreccionDirectivo && cotizacionAprobada ? (
               <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
@@ -1214,12 +1244,23 @@ export function SolicitudDetallePage() {
                   <button
                     type="button"
                     onClick={abrirModalCorreccionDirectiva}
-                    className="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-100 transition-colors"
+                    disabled={pausada}
+                    title={pausada ? "Decide primero la modificación pendiente." : undefined}
+                    className="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Corregir cotización directivo
                   </button>
                 </>
               ) : null}
+              {puedeSolicitarModificacion && (
+                <button
+                  type="button"
+                  onClick={() => setMostrarSolicitarModificacion(true)}
+                  className="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-100 transition-colors"
+                >
+                  Solicitar modificación
+                </button>
+              )}
               {(esAuxiliarAsignado || puedeAsignarOtro || puedeAsignarse) &&
                 (["nueva", "en_cotizacion", "pendiente_aprobacion", "en_correccion"] as string[]).includes(
                   solicitud.estado,
@@ -1279,6 +1320,15 @@ export function SolicitudDetallePage() {
             </div>
           </div>
 
+          {modificacionPendiente && (
+            <ModificacionPendienteBanner
+              key={modificacionPendiente.id}
+              modificacion={modificacionPendiente}
+              estadoSolicitud={solicitud.estado}
+              esAprobador={esAprobador}
+            />
+          )}
+
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Columna principal */}
             <div className="lg:col-span-2 space-y-4">
@@ -1309,6 +1359,7 @@ export function SolicitudDetallePage() {
                       editarCotizacion.mutate({ cotizacionId, solicitudId: id, payload })
                     }
                     isLoading={aprobar.isPending || rechazar.isPending || cancelarCotizacion.isPending || correccionCotizacion.isPending || editarCotizacion.isPending}
+                    pausada={pausada}
                   />
                 )}
 
@@ -1324,6 +1375,7 @@ export function SolicitudDetallePage() {
                   orden={orden ?? null}
                   plataforma={solicitud.plataforma ?? ""}
                   puedeGenerar={puedeGenerarOC}
+                  pausada={pausada}
                   emailProveedorInicial={cotizacionAprobada?.proveedor_email ?? orden?.email_proveedor ?? ""}
                   isGenerating={generarOC.isPending}
                   isActualizando={actualizarGestion.isPending}
@@ -2021,6 +2073,7 @@ function PanelAprobacion({
   onCorreccion,
   onEditar,
   isLoading,
+  pausada = false,
 }: {
   cotizacion: CotizacionProveedor
   onAprobar: (id: string, valor: number, obs?: string) => void
@@ -2029,6 +2082,8 @@ function PanelAprobacion({
   onCorreccion: (id: string, que_corregir: string, destino: "auxiliar" | "solicitante") => void
   onEditar: (id: string, payload: EditarCotizacionPayload) => void
   isLoading: boolean
+  /** Hay una modificación pendiente: solo queda disponible cancelar. */
+  pausada?: boolean
 }) {
   const [modo, setModo] = useState<"idle" | "aprobar" | "rechazar" | "cancelar" | "correccion" | "editar">("idle")
   const [valorAprobado, setValorAprobado] = useState(cotizacion.valor_total)
@@ -2106,14 +2161,16 @@ function PanelAprobacion({
           <button
             type="button"
             onClick={() => abrirDesdeBarra("rechazar")}
-            className="h-12 flex-1 rounded-xl border-2 border-[#C3182A] bg-white text-[15px] font-bold text-[#C3182A] active:bg-[#FDECEE]"
+            disabled={pausada}
+            className="h-12 flex-1 rounded-xl border-2 border-[#C3182A] bg-white text-[15px] font-bold text-[#C3182A] active:bg-[#FDECEE] disabled:opacity-50"
           >
             Rechazar
           </button>
           <button
             type="button"
             onClick={() => abrirDesdeBarra("aprobar")}
-            className="h-12 flex-[1.6] rounded-xl bg-[#C3182A] text-[15px] font-bold text-white active:brightness-95"
+            disabled={pausada}
+            className="h-12 flex-[1.6] rounded-xl bg-[#C3182A] text-[15px] font-bold text-white active:brightness-95 disabled:opacity-50"
           >
             Aprobar cotización
           </button>
@@ -2616,16 +2673,23 @@ function PanelAprobacion({
       {/* Botones principales */}
       {modo === "idle" && (
         <div className="space-y-2">
+          {pausada && (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              {MOTIVO_PAUSA} Decide primero la modificación (arriba); mientras tanto solo puedes cancelar.
+            </p>
+          )}
           <div className="flex gap-2">
             <button
               onClick={() => setModo("aprobar")}
-              className="flex-1 rounded-lg bg-green-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-green-700 transition-colors"
+              disabled={pausada}
+              className="flex-1 rounded-lg bg-green-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-green-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               ✓ Aprobar cotización
             </button>
             <button
               onClick={() => setModo("editar")}
-              className="flex-1 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700 transition-colors"
+              disabled={pausada}
+              className="flex-1 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               ✎ Corregir datos
             </button>
@@ -2633,13 +2697,15 @@ function PanelAprobacion({
           <div className="flex gap-2">
             <button
               onClick={() => setModo("rechazar")}
-              className="flex-1 rounded-lg bg-muted px-4 py-2.5 text-sm font-medium text-foreground hover:bg-muted/80 transition-colors"
+              disabled={pausada}
+              className="flex-1 rounded-lg bg-muted px-4 py-2.5 text-sm font-medium text-foreground hover:bg-muted/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               ↺ Buscar nueva cotización
             </button>
             <button
               onClick={() => setModo("correccion")}
-              className="flex-1 rounded-lg bg-amber-500 px-4 py-2.5 text-sm font-medium text-white hover:bg-amber-600 transition-colors"
+              disabled={pausada}
+              className="flex-1 rounded-lg bg-amber-500 px-4 py-2.5 text-sm font-medium text-white hover:bg-amber-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Mandar a corrección
             </button>
@@ -2750,6 +2816,7 @@ function PanelOrdenCompra({
   orden,
   plataforma: plataformaInicial,
   puedeGenerar,
+  pausada = false,
   emailProveedorInicial,
   isGenerating,
   isMarkingEnviada,
@@ -2770,6 +2837,8 @@ function PanelOrdenCompra({
   orden: OrdenCompra | null
   plataforma: string
   puedeGenerar: boolean
+  /** Modificación pendiente: no se genera (la primera vez) ni se envía la OC ni se marca en plataforma. */
+  pausada?: boolean
   emailProveedorInicial: string
   isGenerating: boolean
   isMarkingEnviada: boolean
@@ -2792,6 +2861,10 @@ function PanelOrdenCompra({
   const [showRegenerar, setShowRegenerar] = useState(false)
   const [plataformaRegen, setPlataformaRegen] = useState(plataformaInicial)
   const [emailInput, setEmailInput] = useState(emailProveedorInicial)
+
+  const avisoPausa = pausada ? (
+    <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">{MOTIVO_PAUSA}</p>
+  ) : null
 
   function handleConfirmarEnvio() {
     if (!emailInput.trim()) return
@@ -2900,13 +2973,15 @@ function PanelOrdenCompra({
             )}
             <button
               onClick={onMarcarEnPlataforma}
-              disabled={isMarkingEnPlataforma}
+              disabled={isMarkingEnPlataforma || pausada}
+              title={pausada ? MOTIVO_PAUSA : undefined}
               className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50 transition-colors"
             >
               {isMarkingEnPlataforma ? "Guardando..." : "El pedido ya está en la plataforma"}
             </button>
           </div>
         </div>
+        {avisoPausa}
         {showRegenerar && puedeGenerar && orden && (
           <RegenerarOCExpand
             tone="blue"
@@ -3020,7 +3095,8 @@ function PanelOrdenCompra({
                   setEmailInput(emailProveedorInicial)
                   setShowModal(true)
                 }}
-                disabled={isMarkingEnviada}
+                disabled={isMarkingEnviada || pausada}
+                title={pausada ? MOTIVO_PAUSA : undefined}
                 className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50 transition-colors"
               >
                 {isMarkingEnviada ? "Enviando..." : "Enviar OC al proveedor"}
@@ -3028,6 +3104,7 @@ function PanelOrdenCompra({
             )}
           </div>
         </div>
+        {avisoPausa}
 
         {showRegenerar && puedeGenerar && (
           <RegenerarOCExpand
@@ -3069,7 +3146,7 @@ function PanelOrdenCompra({
               <div className="flex gap-3 pt-1">
                 <button
                   onClick={handleConfirmarEnvio}
-                  disabled={!emailInput.trim() || isMarkingEnviada}
+                  disabled={!emailInput.trim() || isMarkingEnviada || pausada}
                   className="flex-1 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 transition-colors"
                 >
                   {isMarkingEnviada ? "Enviando..." : "Confirmar y enviar"}
@@ -3119,10 +3196,12 @@ function PanelOrdenCompra({
           ))}
         </select>
       </div>
+      {avisoPausa}
       <div className="flex justify-end">
         <button
           onClick={() => onGenerar(plataforma)}
-          disabled={isGenerating || isActualizando || !plataforma}
+          disabled={isGenerating || isActualizando || !plataforma || pausada}
+          title={pausada ? MOTIVO_PAUSA : undefined}
           className="rounded-lg bg-brand-blue px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 disabled:opacity-50 transition-colors"
         >
           {isActualizando ? "Guardando..." : isGenerating ? "Generando..." : "Generar OC"}
@@ -3438,6 +3517,9 @@ const OC_HISTORIAL_TIPO_ACCION: Record<string, string> = {
   cancelacion_solicitud: "Cancelación de solicitud",
   cancelacion_cotizacion: "Cancelación de cotización",
   cancelacion_directivo: "Cancelación por directivo (post-aprobación)",
+  modificacion_solicitada: "Modificación solicitada por compras (espera aprobación)",
+  modificacion_aceptada: "Modificación aceptada (datos de la cotización / OC actualizados, sin cambiar etapa)",
+  modificacion_rechazada: "Modificación rechazada (los datos no cambiaron)",
 }
 
 function historialTipoAccionDescripcion(tipo: string | null | undefined): string | null {

@@ -1,6 +1,6 @@
 import { Link, useLocation } from "react-router-dom"
 import { BarChart3, CheckCheck, List, MoreHorizontal } from "lucide-react"
-import { useSolicitudes } from "@/hooks/useOC"
+import { useModificacionesPendientes, useSolicitudes } from "@/hooks/useOC"
 import { useSidebar } from "@/components/ui/sidebar"
 import { MovilBarraInferior, type MovilNavItem } from "@/components/movil/Movil"
 import { canApproveOC } from "@/lib/permissions"
@@ -62,11 +62,13 @@ export function ComprasBarraInferior() {
   const user = useAuthStore((s) => s.user)
   const aprueba = !!user && canApproveOC(user.role, user.app_permissions)
   const { data } = useSolicitudes({ estado: "pendiente_aprobacion" }, 1, { enabled: aprueba })
+  const { data: modificaciones } = useModificacionesPendientes(aprueba)
+  const porRevisar = (data?.total ?? 0) + (modificaciones?.length ?? 0)
 
   const items: MovilNavItem[] = [
     { clave: "sol", etiqueta: "Solicitudes", icono: List, a: "/oc/solicitudes", activo: pathname.startsWith("/oc/solicitudes") },
     ...(aprueba
-      ? [{ clave: "apr", etiqueta: "Aprobar", icono: CheckCheck, a: "/oc/aprobacion", activo: pathname.startsWith("/oc/aprobacion"), insignia: data?.total }]
+      ? [{ clave: "apr", etiqueta: "Aprobar", icono: CheckCheck, a: "/oc/aprobacion", activo: pathname.startsWith("/oc/aprobacion"), insignia: porRevisar }]
       : []),
     { clave: "kpi", etiqueta: "KPI", icono: BarChart3, a: "/oc/kpis", activo: pathname.startsWith("/oc/kpis") },
     { clave: "mas", etiqueta: "Más", icono: MoreHorizontal, onClick: toggleSidebar },

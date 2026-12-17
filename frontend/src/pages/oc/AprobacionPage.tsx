@@ -6,6 +6,7 @@ import { useSolicitudes, OC_SOLICITUDES_PAGE_SIZE } from "@/hooks/useOC"
 import { EstadoBadge } from "./SolicitudesPage"
 import { Button } from "@/components/ui/button"
 import { ComprasBarraInferior } from "@/components/oc/ComprasMovil"
+import { ModificacionesPorRevisar } from "@/components/oc/ModificacionCompra"
 import type { SolicitudOC } from "@/types/oc"
 
 export function AprobacionPage() {
@@ -47,6 +48,9 @@ export function AprobacionPage() {
               </span>
             )}
           </div>
+
+          {/* Modificaciones pedidas por compras (se oculta si no hay) */}
+          <ModificacionesPorRevisar />
 
           {/* Contenido */}
           {isLoading ? (

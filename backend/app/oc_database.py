@@ -21,12 +21,12 @@ def create_oc_tables() -> None:
     """Crea las tablas de Compras y Mantenimiento (esquema `compras`). Solo estructura: no inserta datos.
     Una columna nueva en una tabla que ya existe se agrega aquí con `ADD COLUMN IF NOT EXISTS`."""
     # Importar modelos para registrarlos en SQLModel.metadata
-    from app.models.oc import SolicitudOC, CotizacionProveedor, OrdenCompra, Proveedor, OcConfig, HistorialEstado, PaqueteSolicitud, EliminacionOC  # noqa: F401
+    from app.models.oc import SolicitudOC, CotizacionProveedor, OrdenCompra, Proveedor, OcConfig, HistorialEstado, PaqueteSolicitud, EliminacionOC, ModificacionOC  # noqa: F401
     from app.models.mantenimiento import SolicitudMantenimiento, TipoMantenimientoConfig, HistorialMantenimiento, MntAprobacion, MntActivoQR, MntConfig, MntAuxiliarPortal  # noqa: F401
 
     oc_table_names = {
         "oc_solicitudes", "oc_cotizaciones", "oc_ordenes", "oc_proveedores",
-        "oc_config", "oc_historial_estados", "oc_paquetes", "oc_eliminaciones",
+        "oc_config", "oc_historial_estados", "oc_paquetes", "oc_eliminaciones", "oc_modificaciones",
         "mnt_solicitudes", "mnt_tipos_config", "mnt_historial",
         "mnt_aprobaciones", "mnt_activos_qr", "mnt_config", "mnt_auxiliar_portal",
     }
@@ -38,6 +38,8 @@ def create_oc_tables() -> None:
             "CREATE INDEX IF NOT EXISTS ix_historial_tipo_accion ON oc_historial_estados (tipo_accion)",
             "CREATE INDEX IF NOT EXISTS ix_historial_solicitud_fecha ON oc_historial_estados (solicitud_id, fecha ASC)",
             "CREATE INDEX IF NOT EXISTS ix_oc_solicitudes_origen_solicitud_id ON oc_solicitudes (origen_solicitud_id)",
+            # Una sola modificación pendiente por solicitud (tabla nueva: no hay datos que lo incumplan)
+            "CREATE UNIQUE INDEX IF NOT EXISTS ux_oc_modificaciones_pendiente ON oc_modificaciones (solicitud_id) WHERE estado = 'pendiente'",
             # Migración FSM v2: evaluacion→programado, cerrado→completado
             "UPDATE mnt_solicitudes SET estado='programado' WHERE estado='evaluacion'",
             "UPDATE mnt_solicitudes SET estado='completado' WHERE estado='cerrado'",

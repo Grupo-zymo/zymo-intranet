@@ -201,6 +201,29 @@ class EliminacionOC(SQLModel, table=True):
     numero_liberado: bool = Field(default=False)
 
 
+class ModificacionOC(SQLModel, table=True):
+    """Cambio a la cotización que pide compras: no se aplica hasta que quien aprueba (mod_oc_aprobar) lo acepta.
+    Mientras está `pendiente` la compra no avanza. Una sola pendiente por solicitud (índice único parcial)."""
+    __tablename__ = "oc_modificaciones"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    solicitud_id: uuid.UUID = Field(index=True)
+    cotizacion_id: uuid.UUID
+    # pendiente | aceptada | rechazada | reemplazada (otra la sustituyó) | descartada (compra cancelada)
+    estado: str = Field(default="pendiente", max_length=20)
+    # Solo los campos que cambian: {campo: {"antes": valor, "despues": valor}}
+    cambios: dict = Field(default_factory=dict, sa_column=Column(JSON))
+    motivo: str
+    # Referencias al user.id de intranet.db — sin FK constraint (DBs separadas)
+    autor_id: int
+    autor_nombre: str = Field(max_length=200)
+    creada_en: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    decidida_por_id: Optional[int] = Field(default=None)
+    decidida_por_nombre: Optional[str] = Field(default=None, max_length=200)
+    decidida_en: Optional[datetime] = Field(default=None)
+    observacion_decision: Optional[str] = Field(default=None)
+
+
 class HistorialEstado(SQLModel, table=True):
     __tablename__ = "oc_historial_estados"
 

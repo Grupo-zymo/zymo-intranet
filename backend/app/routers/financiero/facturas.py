@@ -456,8 +456,26 @@ _PROFORMA_SEGUIMIENTO_ESTADOS: frozenset = frozenset({
 })
 
 
+def _cancelada_tras_enviar(sol: SolicitudOC) -> bool:
+    """Cancelada cuando la OC ya había salido al proveedor: sigue en Financiero (para no pagarla o pedir nota
+    crédito) con su factura si la tiene, pero sin facturas nuevas."""
+    return sol.estado == EstadoOC.cancelada and any(
+        (sol.fecha_envio_oc, sol.fecha_en_plataforma, sol.fecha_cerrado)
+    )
+
+
+_COND_CANCELADA_TRAS_ENVIAR = and_(
+    SolicitudOC.estado == EstadoOC.cancelada.value,
+    or_(
+        SolicitudOC.fecha_envio_oc.is_not(None),
+        SolicitudOC.fecha_en_plataforma.is_not(None),
+        SolicitudOC.fecha_cerrado.is_not(None),
+    ),
+)
+
+
 def _visible_en_lista_financiero(sol: SolicitudOC) -> bool:
-    if sol.estado in _ESTADOS_ELEGIBLES:
+    if sol.estado in _ESTADOS_ELEGIBLES or _cancelada_tras_enviar(sol):
         return True
     if sol.tiene_proforma and sol.estado in _PROFORMA_SEGUIMIENTO_ESTADOS:
         return True
@@ -576,9 +594,11 @@ def listar_facturas(
     fin_db: Session = Depends(get_financiero_db),
     db: Session = Depends(get_db),
 ) -> list[SolicitudConFacturaRead]:
-    """Lista OCs visibles para finanzas: envío en adelante, o aprobadas con proforma/anticipo."""
+    """Lista OCs visibles para finanzas: envío en adelante (también canceladas después de enviar la OC),
+    o aprobadas con proforma/anticipo."""
     cond = or_(
         SolicitudOC.estado.in_([e.value for e in _ESTADOS_ELEGIBLES]),
+        _COND_CANCELADA_TRAS_ENVIAR,
         and_(
             SolicitudOC.tiene_proforma == True,  # noqa: E712
             SolicitudOC.estado.in_([e.value for e in _PROFORMA_SEGUIMIENTO_ESTADOS]),
@@ -659,6 +679,11 @@ def crear_factura_borrador(
     ).first()
     if existente:
         return existente  # type: ignore[return-value]
+    if sol.estado == EstadoOC.cancelada:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="La compra está cancelada: no se registran facturas nuevas.",
+        )
 
     orden = oc_db.exec(
         select(OrdenCompra).where(OrdenCompra.solicitud_id == solicitud_id)

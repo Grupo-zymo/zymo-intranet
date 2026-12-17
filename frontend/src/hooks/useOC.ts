@@ -10,6 +10,8 @@ import type {
   ItemCotizacion,
   UsuarioBasico,
   HistorialEntrada,
+  ModificacionOC,
+  ModificacionPendiente,
 } from "@/types/oc"
 import type { MantenimientoVinculado } from "@/types/mantenimiento"
 export type { ItemCotizacion }
@@ -515,6 +517,103 @@ export function useCorregirDirectivo() {
       qc.invalidateQueries({ queryKey: ["oc", "orden", solicitudId] })
       qc.invalidateQueries({ queryKey: ["oc", "historial", solicitudId] })
     },
+  })
+}
+
+// ── Modificaciones (compras propone; quien aprueba acepta o rechaza) ─────────
+
+/** Estados en los que compras puede pedir una modificación (el backend responde 409 en los demás). */
+export const ESTADOS_MODIFICABLES = [
+  "pendiente_aprobacion", "aprobada", "oc_enviada", "oc_en_plataforma", "entregada", "cerrada",
+]
+
+/** Texto para los botones que se deshabilitan mientras hay una modificación pendiente. */
+export const MOTIVO_PAUSA = "La compra tiene una modificación pendiente de aprobación: espera la decisión de la directora."
+
+export interface SolicitarModificacionPayload {
+  motivo: string
+  proveedor_nombre?: string
+  proveedor_nit?: string
+  proveedor_email?: string
+  numero_cotizacion_proveedor?: string
+  valor_antes_iva?: number | null
+  valor_iva?: number | null
+  valor_total?: number
+  forma_pago?: string
+  plazo_entrega?: string
+  observaciones?: string
+  items?: ItemCotizacion[]
+}
+
+/** Modificaciones de una compra, la más reciente primero (la pendiente, si hay, tiene estado "pendiente"). */
+export function useModificaciones(solicitudId: string | undefined) {
+  return useQuery({
+    queryKey: ["oc", "modificaciones", solicitudId],
+    queryFn: async () => {
+      const { data } = await api.get<ModificacionOC[]>(`/api/oc/solicitudes/${solicitudId}/modificaciones`)
+      return data
+    },
+    enabled: !!solicitudId,
+  })
+}
+
+/** Modificaciones por revisar (solo quien aprueba), la más antigua primero. */
+export function useModificacionesPendientes(enabled: boolean) {
+  return useQuery({
+    queryKey: ["oc", "modificaciones", "pendientes"],
+    queryFn: async () => {
+      const { data } = await api.get<ModificacionPendiente[]>("/api/oc/modificaciones/pendientes")
+      return data
+    },
+    enabled,
+    refetchInterval: 30_000,
+  })
+}
+
+/** Proponer/aceptar/rechazar toca la compra, su cotización, la OC, el historial y las listas. */
+function invalidarTrasModificacion(qc: ReturnType<typeof useQueryClient>, solicitudId: string) {
+  qc.invalidateQueries({ queryKey: ["oc", "solicitudes"] }) // incluye ["oc","solicitudes",id]
+  qc.invalidateQueries({ queryKey: ["oc", "cotizaciones", solicitudId] })
+  qc.invalidateQueries({ queryKey: ["oc", "orden", solicitudId] })
+  qc.invalidateQueries({ queryKey: ["oc", "historial", solicitudId] })
+  qc.invalidateQueries({ queryKey: ["oc", "modificaciones"] }) // la de la compra y las pendientes
+}
+
+export function useSolicitarModificacion() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ solicitudId, payload }: { solicitudId: string; payload: SolicitarModificacionPayload }) => {
+      const { data } = await api.post<ModificacionOC>(`/api/oc/solicitudes/${solicitudId}/modificacion`, payload)
+      return data
+    },
+    onSuccess: (_data, { solicitudId }) => invalidarTrasModificacion(qc, solicitudId),
+  })
+}
+
+export function useAceptarModificacion() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { modId: string; solicitudId: string; valor_aprobado?: number; observacion?: string }) => {
+      const { data } = await api.patch<ModificacionOC>(`/api/oc/modificaciones/${input.modId}/aceptar`, {
+        valor_aprobado: input.valor_aprobado,
+        observacion: input.observacion,
+      })
+      return data
+    },
+    onSuccess: (_data, { solicitudId }) => invalidarTrasModificacion(qc, solicitudId),
+  })
+}
+
+export function useRechazarModificacion() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { modId: string; solicitudId: string; observacion: string }) => {
+      const { data } = await api.patch<ModificacionOC>(`/api/oc/modificaciones/${input.modId}/rechazar`, {
+        observacion: input.observacion,
+      })
+      return data
+    },
+    onSuccess: (_data, { solicitudId }) => invalidarTrasModificacion(qc, solicitudId),
   })
 }
 

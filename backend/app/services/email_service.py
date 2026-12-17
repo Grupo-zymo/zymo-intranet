@@ -785,8 +785,29 @@ def _html_solicitud_rechazada(
     usuario_rechazo: str,
     cfg: Optional[dict] = None,
     logo_uri: str = "",
+    cancelada: bool = False,
 ) -> str:
-    """Notifica al solicitante que su solicitud fue rechazada."""
+    """Notifica al solicitante que su solicitud fue rechazada, o (cancelada=True) que quien aprueba canceló
+    la compra después de aprobada."""
+    if cancelada:
+        cuerpo = f"""
+    <p style="color:#374151;font-size:14px">Hola <strong>{s.solicitante_nombre}</strong>,</p>
+    <p style="color:#374151;font-size:14px">
+      La dirección ha <strong>cancelado</strong> tu compra. A continuación encontrarás el detalle y el motivo.
+    </p>
+    {_tabla(
+        _fila("Consecutivo", s.consecutivo_os),
+        _fila("Descripción", s.descripcion),
+        _fila("Fecha de solicitud", _fmt_fecha(s.fecha_solicitud)),
+        _fila("Fecha de cancelación", _fmt_fecha(s.updated_at)),
+        _fila("Cancelada por", usuario_rechazo),
+        _fila("Motivo de la cancelación", motivo, destacar=True, cfg=cfg),
+    )}
+    <p style="color:#6b7280;font-size:13px">
+      Si tienes alguna duda sobre esta cancelación, comunícate con compras.
+    </p>
+    """
+        return _base(f"Compra cancelada — {s.consecutivo_os}", cuerpo, cfg, logo_uri=logo_uri)
     cuerpo = f"""
     <p style="color:#374151;font-size:14px">Hola <strong>{s.solicitante_nombre}</strong>,</p>
     <p style="color:#374151;font-size:14px">
@@ -808,8 +829,11 @@ def _html_solicitud_rechazada(
     return _base(f"Solicitud rechazada — {s.consecutivo_os}", cuerpo, cfg, logo_uri=logo_uri)
 
 
-async def send_solicitud_rechazada(s: "SolicitudOC", motivo: str, usuario_rechazo: str) -> None:
-    """Flujo rechazo — email al solicitante cuando compras rechaza la solicitud entera."""
+async def send_solicitud_rechazada(
+    s: "SolicitudOC", motivo: str, usuario_rechazo: str, cancelada: bool = False,
+) -> None:
+    """Flujo rechazo — email al solicitante cuando compras rechaza la solicitud entera, o cuando quien aprueba
+    cancela una compra ya aprobada (cancelada=True: asunto «Compra cancelada»)."""
     cfg = _get_runtime_config(plataforma=s.plataforma)
     if not cfg["_smtp_configured"]:
         log.warning("[email] SMTP no configurado — omitiendo notificación rechazo solicitud")
@@ -822,9 +846,9 @@ async def send_solicitud_rechazada(s: "SolicitudOC", motivo: str, usuario_rechaz
     prefijo = _b(cfg, "email_prefijo")
     await _send_html(
         cfg,
-        subject=f"{prefijo} Solicitud rechazada — {s.consecutivo_os}",
+        subject=f"{prefijo} {'Compra cancelada' if cancelada else 'Solicitud rechazada'} — {s.consecutivo_os}",
         recipients=[s.solicitante_email],
-        body=_html_solicitud_rechazada(s, motivo, usuario_rechazo, cfg, logo_uri=logo_uri),
+        body=_html_solicitud_rechazada(s, motivo, usuario_rechazo, cfg, logo_uri=logo_uri, cancelada=cancelada),
         flujo="Rechazo solicitud",
     )
 

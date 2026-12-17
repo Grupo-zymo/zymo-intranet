@@ -24,6 +24,7 @@ const ESTADO_COMPRA: Record<string, string> = {
   oc_en_plataforma: "En plataforma",
   entregada: "Entregada",
   cerrada: "Cerrada",
+  cancelada: "Cancelada",
 }
 
 // Etiqueta arriba y controles del mismo alto y borde que el Combobox: la fila de filtros queda alineada.
@@ -434,7 +435,7 @@ function FacturaCard({
               )}
               <FacturaEstadoBadge estado={s.factura_estado} />
               <span className="text-xs text-muted-foreground">
-                Compra: <span className="font-medium text-foreground">{ESTADO_COMPRA[s.estado] ?? s.estado}</span>
+                Compra: <span className={`font-medium ${s.estado === "cancelada" ? "text-red-600" : "text-foreground"}`}>{ESTADO_COMPRA[s.estado] ?? s.estado}</span>
               </span>
             </div>
             <p className="text-sm font-semibold text-foreground truncate">

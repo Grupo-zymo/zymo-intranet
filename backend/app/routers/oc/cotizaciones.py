@@ -21,7 +21,7 @@ from app.database import get_db
 from app.oc_database import get_oc_db
 from app.models.oc import CotizacionProveedor, EstadoOC, SolicitudOC
 from app.models.user import User
-from app.routers.oc.documentos import regenerar_pdf_orden_por_solicitud
+from app.routers.oc.documentos import regenerar_y_reenviar_oc
 from app.routers.oc.solicitudes import _MAX_UPLOAD_BYTES
 from app.services.oc_proforma import obtener_solicitud_con_acceso
 from app.services.email_service import (
@@ -29,10 +29,12 @@ from app.services.email_service import (
     send_alerta_correccion_post_cierre,
     send_correccion_directivo,
     send_cotizacion_lista,
-    send_oc_a_proveedor,
     send_proforma_financiero,
 )
 from app.services.historial import registrar_cambio_estado
+from app.services.oc_modificaciones import (
+    CAMPOS, aplicar, descartar_pendiente, exigir_sin_pendiente, fijar_valor_aprobado,
+)
 
 router = APIRouter(tags=["OC - Cotizaciones"])
 
@@ -834,6 +836,7 @@ def aprobar_cotizacion(
     cotizacion = oc_db.get(CotizacionProveedor, cotizacion_id)
     if not cotizacion:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cotización no encontrada.")
+    exigir_sin_pendiente(oc_db, cotizacion.solicitud_id)
 
     cotizacion.aprobada = True
     cotizacion.valor_aprobado = payload.valor_aprobado
@@ -896,6 +899,7 @@ def rechazar_cotizacion(
     cotizacion = oc_db.get(CotizacionProveedor, cotizacion_id)
     if not cotizacion:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cotización no encontrada.")
+    exigir_sin_pendiente(oc_db, cotizacion.solicitud_id)
 
     cotizacion.aprobada = False
     cotizacion.aprobado_por_id = current_user.id
@@ -970,13 +974,20 @@ def cancelar_cotizacion(
     if not cotizacion:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cotización no encontrada.")
 
+    solicitud = oc_db.get(SolicitudOC, cotizacion.solicitud_id)
+    if solicitud and solicitud.estado != EstadoOC.pendiente_aprobacion:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Desde la cotización solo se cancela una compra con la cotización lista; usa «Cancelar solicitud».",
+        )
+
     cotizacion.aprobada = False
     cotizacion.aprobado_por_id = current_user.id
     cotizacion.observaciones_aprobacion = payload.justificacion
     oc_db.add(cotizacion)
 
-    solicitud = oc_db.get(SolicitudOC, cotizacion.solicitud_id)
     if solicitud:
+        descartar_pendiente(oc_db, solicitud.id, current_user.id, current_user.full_name)
         estado_anterior = solicitud.estado
         solicitud.estado = EstadoOC.cancelada
         solicitud.updated_at = datetime.now(timezone.utc)
@@ -1035,6 +1046,7 @@ def correccion_cotizacion(
     cotizacion = oc_db.get(CotizacionProveedor, cotizacion_id)
     if not cotizacion:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cotización no encontrada.")
+    exigir_sin_pendiente(oc_db, cotizacion.solicitud_id)
 
     cotizacion.aprobada = False
     cotizacion.aprobado_por_id = current_user.id
@@ -1112,6 +1124,7 @@ def editar_cotizacion(
     cotizacion = oc_db.get(CotizacionProveedor, cotizacion_id)
     if not cotizacion:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cotización no encontrada.")
+    exigir_sin_pendiente(oc_db, cotizacion.solicitud_id)
 
     if cotizacion.aprobada is not None:
         raise HTTPException(
@@ -1190,6 +1203,7 @@ def corregir_directivo(
     cotizacion = oc_db.get(CotizacionProveedor, cotizacion_id)
     if not cotizacion:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cotización no encontrada.")
+    exigir_sin_pendiente(oc_db, cotizacion.solicitud_id)
 
     solicitud = oc_db.get(SolicitudOC, cotizacion.solicitud_id)
     if not solicitud:
@@ -1212,37 +1226,10 @@ def corregir_directivo(
             detail="Se requiere una justificación para corregir un proceso ya cerrado.",
         )
 
-    # Actualizar solo los campos provistos
-    if payload.proveedor_nombre is not None:
-        cotizacion.proveedor_nombre = payload.proveedor_nombre
-    if payload.proveedor_nit is not None:
-        cotizacion.proveedor_nit = payload.proveedor_nit
-    if payload.proveedor_email is not None:
-        cotizacion.proveedor_email = payload.proveedor_email
-    if payload.numero_cotizacion_proveedor is not None:
-        cotizacion.numero_cotizacion_proveedor = payload.numero_cotizacion_proveedor
-    if payload.valor_antes_iva is not None:
-        cotizacion.valor_antes_iva = payload.valor_antes_iva
-    if payload.valor_iva is not None:
-        cotizacion.valor_iva = payload.valor_iva
-    if payload.valor_total is not None:
-        cotizacion.valor_total = payload.valor_total
-    if payload.forma_pago is not None:
-        cotizacion.forma_pago = payload.forma_pago
-    if payload.plazo_entrega is not None:
-        cotizacion.plazo_entrega = payload.plazo_entrega
-    if payload.observaciones is not None:
-        cotizacion.observaciones = payload.observaciones
-    if payload.items is not None:
-        cotizacion.items = [
-            {**item, "num": item.get("num") or (i + 1)}
-            for i, item in enumerate(payload.items)
-        ]
+    # Actualizar solo los campos provistos (misma función que aplica las modificaciones de compras)
+    aplicar(cotizacion, payload.model_dump(include=set(CAMPOS), exclude_none=True))
     if payload.valor_aprobado is not None:
-        # Preservar el valor original la primera vez que se corrige
-        if cotizacion.valor_aprobado_original is None and cotizacion.valor_aprobado != payload.valor_aprobado:
-            cotizacion.valor_aprobado_original = cotizacion.valor_aprobado
-        cotizacion.valor_aprobado = payload.valor_aprobado
+        fijar_valor_aprobado(cotizacion, payload.valor_aprobado)
 
     nota = (payload.observacion_correccion or "").strip() or None
 
@@ -1282,21 +1269,8 @@ def corregir_directivo(
         if auxiliar and auxiliar.email:
             auxiliar_email = auxiliar.email
 
-    if solicitud.estado in (EstadoOC.oc_enviada, EstadoOC.oc_en_plataforma):
-        regen = regenerar_pdf_orden_por_solicitud(oc_db, db, solicitud.id)
-        if regen:
-            orden, cot_actualizada = regen
-            email_prov = orden.email_proveedor or cot_actualizada.proveedor_email
-            if orden.enviada_proveedor and email_prov:
-                background_tasks.add_task(
-                    send_oc_a_proveedor,
-                    solicitud,
-                    orden.numero_oc,
-                    orden.pdf_path,
-                    email_prov,
-                    cot_actualizada.items,
-                    auxiliar_email,
-                )
+    # La OC refleja la corrección en cualquier etapa; si ya salió y la compra sigue en curso, se reenvía.
+    regenerar_y_reenviar_oc(oc_db, db, solicitud, background_tasks, auxiliar_email)
 
     background_tasks.add_task(
         send_correccion_directivo,

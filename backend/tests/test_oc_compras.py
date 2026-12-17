@@ -5,6 +5,7 @@ Todo corre contra SQLite en memoria (bases OC, principal y Financiero separadas,
 No se prueban correos, PDF real, extractor de cotizaciones ni pantallas.
 """
 import uuid
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 import pytest
@@ -306,3 +307,255 @@ def test_transiciones_invalidas_responden_422(oc, db, desde, hacia):
     assert e.value.status_code == 422
     oc.refresh(s)
     assert s.estado == desde
+
+
+# ── Cancelación directiva y modificaciones de compras (2026-12-16) ────────────
+
+import asyncio  # noqa: E402
+
+from app.models.oc import ModificacionOC  # noqa: E402
+from app.models.role import Role as _Role  # noqa: E402
+from app.routers.financiero import facturas as fin_facturas  # noqa: E402
+from app.routers.oc import cotizaciones as cot, modificaciones as mod  # noqa: E402
+from app.services import historial as historial_svc  # noqa: E402
+
+DIRECTORA = 5
+OBS_OK = "El proveedor no entregó; se anula la compra."
+
+
+@pytest.fixture
+def dir_db(db):
+    """La base principal con una directora: rol con mod_oc_aprobar (no es admin)."""
+    db.add(_Role(name="directora", label="Directora", app_permissions=["mod_oc_ver", "mod_oc_aprobar"]))
+    db.add(User(id=DIRECTORA, email="dir@x.co", hashed_password="x", role="directora", full_name="Directora"))
+    db.commit()
+    return db
+
+
+def compra(oc, db, estado=EstadoOC.aprobada, con_oc=True, **kw):
+    s = nueva(oc, estado, auxiliar_id=2, **kw)
+    c = con_cotizacion_aprobada(oc, s)
+    c.valor_aprobado = 20
+    oc.add(c)
+    oc.commit()
+    if con_oc:
+        generar_oc(oc, db, s)
+    return s, c
+
+
+def cancelar(oc, db, s, user_id, texto=OBS_OK):
+    return sol.cancelar_solicitud(s.id, sol.CancelacionPayload(justificacion=texto), BackgroundTasks(),
+                                  current_user=db.get(User, user_id), db=db, oc_db=oc)
+
+
+def proponer(oc, db, s, user_id=2, motivo="El proveedor corrigió el precio", **campos):
+    return mod.solicitar_modificacion(s.id, mod.ModificacionPayload(motivo=motivo, **campos),
+                                      current_user=db.get(User, user_id), db=db, oc_db=oc)
+
+
+def aceptar(oc, db, m, **kw):
+    return mod.aceptar_modificacion(m.id, mod.AceptarModificacionPayload(**kw), BackgroundTasks(),
+                                    current_user=db.get(User, DIRECTORA), db=db, oc_db=oc)
+
+
+def rechazar_mod(oc, db, m, observacion="No corresponde"):
+    return mod.rechazar_modificacion(m.id, mod.RechazarModificacionPayload(observacion=observacion),
+                                     current_user=db.get(User, DIRECTORA), db=db, oc_db=oc)
+
+
+def codigo(fn) -> int:
+    with pytest.raises(HTTPException) as e:
+        fn()
+    return e.value.status_code
+
+
+def acciones(oc, h_sid):
+    return [h.tipo_accion for h in oc.exec(select(HistorialEstado).where(HistorialEstado.solicitud_id == h_sid)
+                                           .order_by(HistorialEstado.fecha)).all()]
+
+
+@pytest.mark.parametrize("estado", [EstadoOC.cerrada, EstadoOC.entregada, EstadoOC.oc_en_plataforma])
+def test_directora_cancela_en_cualquier_etapa_con_observacion(oc, dir_db, estado):
+    s, _ = compra(oc, dir_db, estado)
+    assert codigo(lambda: cancelar(oc, dir_db, s, DIRECTORA, "corto")) == 422
+    assert cancelar(oc, dir_db, s, DIRECTORA).estado == EstadoOC.cancelada
+    assert acciones(oc, s.id)[-1] == "cancelacion_directivo"
+
+
+def test_compras_sin_aprobar_no_cancela_compra_cerrada(oc, dir_db):
+    s, _ = compra(oc, dir_db, EstadoOC.cerrada)
+    assert codigo(lambda: cancelar(oc, dir_db, s, 2)) == 422
+    oc.refresh(s)
+    assert s.estado == EstadoOC.cerrada
+
+
+def test_cancelar_desde_la_cotizacion_solo_con_cotizacion_lista(oc, dir_db):
+    s, c = compra(oc, dir_db, EstadoOC.cerrada)
+    fn = lambda: cot.cancelar_cotizacion(c.id, cot.CancelarCotizacionPayload(justificacion=OBS_OK), BackgroundTasks(),  # noqa: E731
+                                         current_user=dir_db.get(User, DIRECTORA), db=dir_db, oc_db=oc)
+    assert codigo(fn) == 409
+    oc.refresh(s)
+    assert s.estado == EstadoOC.cerrada
+
+
+def test_modificacion_no_cambia_nada_y_detiene_la_compra(oc, dir_db):
+    s, c = compra(oc, dir_db, EstadoOC.aprobada)
+    m = proponer(oc, dir_db, s, valor_total=25, proveedor_nombre="Prov")  # el nombre no cambia: no cuenta
+    assert m.estado == "pendiente" and m.cambios == {"valor_total": {"antes": 20.0, "despues": 25.0}}
+    oc.refresh(c)
+    assert (c.valor_total, s.estado) == (20, EstadoOC.aprobada)
+    user = dir_db.get(User, 2)
+    enviar = lambda: asyncio.run(documentos.marcar_oc_enviada(  # noqa: E731
+        s.id, documentos.MarcarEnviadaPayload(), BackgroundTasks(), current_user=user, oc_db=oc, db=dir_db))
+    assert codigo(enviar) == 409
+    assert codigo(lambda: cambiar(oc, dir_db, s, EstadoOC.oc_enviada)) == 409
+    assert codigo(lambda: cot.corregir_directivo(c.id, cot.CorregirDirectivoPayload(valor_total=30), BackgroundTasks(),
+                                                 current_user=dir_db.get(User, DIRECTORA), db=dir_db, oc_db=oc)) == 409
+    generar_oc(oc, dir_db, s, forzar=True)  # «Otro formato» sigue libre
+    aceptar(oc, dir_db, m)
+    enviar()  # decidida la modificación, la compra sigue
+    oc.refresh(s)
+    assert s.estado == EstadoOC.oc_enviada
+
+
+def test_aceptar_aplica_solo_lo_cambiado_y_ajusta_el_valor_aprobado(oc, dir_db):
+    s, c = compra(oc, dir_db, EstadoOC.cerrada)
+    m = proponer(oc, dir_db, s, valor_total=25, proveedor_nit="901")
+    r = aceptar(oc, dir_db, m, valor_aprobado=24)
+    oc.refresh(c)
+    oc.refresh(s)
+    assert r.estado == "aceptada" and r.decidida_por_id == DIRECTORA
+    assert (c.valor_total, c.proveedor_nit, c.proveedor_nombre) == (25, "901", "Prov")
+    assert (c.valor_aprobado, c.valor_aprobado_original) == (24, 20)
+    assert s.estado == EstadoOC.cerrada
+    assert acciones(oc, s.id)[-2:] == ["modificacion_solicitada", "modificacion_aceptada"]
+    assert codigo(lambda: aceptar(oc, dir_db, m)) == 409  # ya decidida
+
+
+def test_aceptar_sin_valor_aprobado_toma_el_nuevo_total(oc, dir_db):
+    s, c = compra(oc, dir_db, EstadoOC.oc_enviada)
+    aceptar(oc, dir_db, proponer(oc, dir_db, s, valor_total=30))
+    oc.refresh(c)
+    assert (c.valor_aprobado, c.valor_aprobado_original) == (30, 20)
+
+
+def test_rechazar_deja_los_datos_y_exige_observacion(oc, dir_db):
+    s, c = compra(oc, dir_db, EstadoOC.oc_en_plataforma)
+    m = proponer(oc, dir_db, s, valor_total=25)
+    assert codigo(lambda: rechazar_mod(oc, dir_db, m, "  ")) == 422
+    assert rechazar_mod(oc, dir_db, m).estado == "rechazada"
+    oc.refresh(c)
+    assert c.valor_total == 20
+    assert acciones(oc, s.id)[-1] == "modificacion_rechazada"
+
+
+def test_nueva_modificacion_reemplaza_la_pendiente(oc, dir_db):
+    s, _ = compra(oc, dir_db, EstadoOC.aprobada)
+    primera = proponer(oc, dir_db, s, valor_total=25)
+    segunda = proponer(oc, dir_db, s, valor_total=26)
+    oc.refresh(primera)
+    assert (primera.estado, segunda.estado) == ("reemplazada", "pendiente")
+    pendientes = oc.exec(select(ModificacionOC).where(ModificacionOC.estado == "pendiente")).all()
+    assert [p.id for p in pendientes] == [segunda.id]
+
+
+def test_indice_unico_impide_dos_pendientes(oc, dir_db):
+    s, c = compra(oc, dir_db, EstadoOC.aprobada)
+    for _ in range(2):
+        oc.add(ModificacionOC(solicitud_id=s.id, cotizacion_id=c.id, cambios={}, motivo="x", autor_id=2, autor_nombre="C"))
+    with pytest.raises(IntegrityError):
+        oc.commit()
+    oc.rollback()
+
+
+def test_reglas_al_proponer(oc, dir_db):
+    s, _ = compra(oc, dir_db, EstadoOC.aprobada)
+    assert codigo(lambda: proponer(oc, dir_db, s, valor_total=20)) == 422          # nada cambió
+    assert codigo(lambda: proponer(oc, dir_db, s, motivo="corto", valor_total=9)) == 422
+    assert codigo(lambda: proponer(oc, dir_db, s, proveedor_nombre="")) == 422      # proveedor obligatorio
+    assert codigo(lambda: proponer(oc, dir_db, s, user_id=DIRECTORA, valor_total=9)) == 403
+    t = nueva(oc, EstadoOC.en_cotizacion)
+    assert codigo(lambda: proponer(oc, dir_db, t, valor_total=9)) == 409
+
+
+def test_en_cotizacion_lista_la_directora_decide_antes_de_aprobar(oc, dir_db):
+    s = nueva(oc, EstadoOC.pendiente_aprobacion, auxiliar_id=2)
+    c = CotizacionProveedor(solicitud_id=s.id, proveedor_nombre="Prov", valor_unitario=10, valor_total=20)
+    oc.add(c)
+    oc.commit()
+    m = proponer(oc, dir_db, s, forma_pago="Contado")
+    aprobar = lambda: cot.aprobar_cotizacion(c.id, cot.AprobarPayload(valor_aprobado=20), BackgroundTasks(),  # noqa: E731
+                                             current_user=dir_db.get(User, DIRECTORA), db=dir_db, oc_db=oc)
+    assert codigo(aprobar) == 409
+    aceptar(oc, dir_db, m)
+    oc.refresh(c)
+    assert (c.forma_pago, c.aprobada, c.valor_aprobado) == ("Contado", None, None)
+    aprobar()
+    oc.refresh(s)
+    assert s.estado == EstadoOC.aprobada
+
+
+def test_el_lider_confirma_recepcion_con_modificacion_pendiente(oc, dir_db):
+    s, _ = compra(oc, dir_db, EstadoOC.oc_en_plataforma)
+    m = proponer(oc, dir_db, s, valor_total=25)
+    documentos.marcar_entregada(s.id, BackgroundTasks(), current_user=dir_db.get(User, 3), db=dir_db, oc_db=oc)
+    oc.refresh(s)
+    assert s.estado == EstadoOC.cerrada
+    assert aceptar(oc, dir_db, m).estado == "aceptada"  # se decide igual después de cerrada
+
+
+def test_cancelar_descarta_la_modificacion_pendiente(oc, dir_db):
+    s, _ = compra(oc, dir_db, EstadoOC.oc_enviada)
+    m = proponer(oc, dir_db, s, valor_total=25)
+    cancelar(oc, dir_db, s, DIRECTORA)
+    oc.refresh(m)
+    assert m.estado == "descartada"
+    assert codigo(lambda: aceptar(oc, dir_db, m)) == 409
+
+
+def test_panel_lista_pendientes_solo_a_quien_aprueba(oc, dir_db):
+    s, _ = compra(oc, dir_db, EstadoOC.aprobada)
+    proponer(oc, dir_db, s, valor_total=25)
+    filas = mod.listar_pendientes(current_user=dir_db.get(User, DIRECTORA), db=dir_db, oc_db=oc)
+    assert [(f.solicitud.consecutivo_os, list(f.cambios)) for f in filas] == [(s.consecutivo_os, ["valor_total"])]
+    assert codigo(lambda: mod.listar_pendientes(current_user=dir_db.get(User, 2), db=dir_db, oc_db=oc)) == 403
+
+
+def test_eliminar_borra_tambien_las_modificaciones(oc, dir_db, fin):
+    s, _ = compra(oc, dir_db, EstadoOC.aprobada)
+    proponer(oc, dir_db, s, valor_total=25)
+    eliminar(oc, dir_db, fin, s)
+    assert oc.exec(select(ModificacionOC)).all() == []
+
+
+def test_historial_sin_cambio_de_etapa_no_repite_avisos(oc):
+    s = nueva(oc, EstadoOC.oc_en_plataforma)
+    with patch("app.services.oc_push.avisar_cambio_estado") as aviso:
+        historial_svc.registrar_cambio_estado(oc, s.id, "oc_en_plataforma", EstadoOC.oc_en_plataforma)
+        aviso.assert_not_called()
+        historial_svc.registrar_cambio_estado(oc, s.id, "oc_enviada", EstadoOC.oc_en_plataforma)
+        aviso.assert_called_once()
+
+
+def test_financiero_ve_la_cancelada_tras_enviar_pero_sin_facturas_nuevas(oc, dir_db, fin):
+    enviada, _ = compra(oc, dir_db, EstadoOC.oc_enviada, fecha_envio_oc=datetime.now(timezone.utc))
+    temprana, _ = compra(oc, dir_db, EstadoOC.aprobada)
+    for s in (enviada, temprana):
+        cancelar(oc, dir_db, s, DIRECTORA)
+    assert fin_facturas._visible_en_lista_financiero(enviada)
+    assert not fin_facturas._visible_en_lista_financiero(temprana)
+    ids = [s.id for s in oc.exec(select(SolicitudOC).where(fin_facturas._COND_CANCELADA_TRAS_ENVIAR)).all()]
+    assert ids == [enviada.id]
+    borrador = lambda: fin_facturas.crear_factura_borrador(  # noqa: E731
+        enviada.id, current_user=dir_db.get(User, 1), oc_db=oc, fin_db=fin)
+    assert codigo(borrador) == 409
+
+
+def test_null_borra_campos_opcionales_pero_no_los_obligatorios(oc, dir_db):
+    s, c = compra(oc, dir_db, EstadoOC.aprobada)
+    c.valor_iva = 3
+    oc.add(c)
+    oc.commit()
+    m = proponer(oc, dir_db, s, valor_iva=None)
+    assert m.cambios == {"valor_iva": {"antes": 3.0, "despues": None}}
+    assert codigo(lambda: proponer(oc, dir_db, s, valor_total=None)) == 422

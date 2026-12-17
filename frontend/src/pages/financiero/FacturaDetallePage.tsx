@@ -59,12 +59,15 @@ export function FacturaDetallePage() {
   const crearFacturaBorrador = useCrearFacturaBorrador()
   const { data: cotizacionesLista = [] } = useCotizacionesFinanciero(solicitudId)
 
+  // Compra cancelada: sigue visible, pero no se registran facturas nuevas (el backend responde 409)
+  const compraCancelada = solicitud?.estado === "cancelada"
+
   useEffect(() => {
-    if (!solicitudId || !solicitud || solicitud.factura_id) return
+    if (!solicitudId || !solicitud || solicitud.factura_id || compraCancelada) return
     crearFacturaBorrador.mutate(solicitudId)
     // Solo al cargar detalle sin factura_id; idempotente en servidor.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- evitar re-disparos por callback de mutación
-  }, [solicitudId, solicitud?.factura_id, solicitud?.solicitud_id])
+  }, [solicitudId, solicitud?.factura_id, solicitud?.solicitud_id, compraCancelada])
 
   const facturaId = solicitud?.factura_id ?? null
   const { data: factura } = useFactura(facturaId)
@@ -334,6 +337,11 @@ export function FacturaDetallePage() {
                 {(factura?.estado ?? solicitud.factura_estado) && (
                   <FacturaEstadoBadge estado={(factura?.estado ?? solicitud.factura_estado)!} />
                 )}
+                {compraCancelada && (
+                  <span className="inline-block rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-medium text-red-700">
+                    Compra cancelada
+                  </span>
+                )}
               </div>
               <p className="text-sm text-muted-foreground mt-0.5 truncate max-w-xl">
                 {solicitud?.descripcion ?? "Sin descripción"}
@@ -518,6 +526,12 @@ export function FacturaDetallePage() {
                     <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
                       Datos de la factura
                     </p>
+
+                    {!solicitud.factura_id && compraCancelada && (
+                      <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                        Compra cancelada: no se registran facturas nuevas.
+                      </div>
+                    )}
 
                     {!solicitud.factura_id && crearFacturaBorrador.isPending && (
                       <div className="py-8 text-center text-sm text-muted-foreground">Preparando registro…</div>
